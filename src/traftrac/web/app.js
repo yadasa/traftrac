@@ -44,6 +44,10 @@ const state = {
   finishPromise: null,
   finishResolve: null,
   finishSent: false,
+  cameraRequest: 0,
+  cameraOpening: false,
+  savedLive: false,
+  savedDuration: 0,
 };
 
 async function api(url, options = {}) {
@@ -125,6 +129,9 @@ function buttons() {
   $("flipButton").disabled = $("lineButton").disabled;
   $("initialInside").disabled = state.active || state.preparing;
   $("sessionName").disabled = state.active || state.preparing;
+  $("cameraSelect").disabled =
+    state.active || state.preparing || state.finishing;
+  $("openCamera").disabled = state.cameraOpening;
   for (const id of [
     "recordingTab",
     "cameraTab",
@@ -144,8 +151,11 @@ function buttons() {
       : "Preview";
 }
 function clock() {
+  if (state.savedLive) return state.savedDuration;
   return state.mode === "camera"
-    ? Math.max(0, (performance.now() - state.startClock) / 1000)
+    ? state.active
+      ? Math.max(0, (performance.now() - state.startClock) / 1000)
+      : Math.max(0, state.lastSent)
     : video.currentTime;
 }
 function videoRect() {
@@ -432,6 +442,8 @@ function drawTimeline() {
   $("elapsed").textContent = timeLabel(clock());
 }
 function resetCount() {
+  state.savedLive = false;
+  state.lastSent = -1;
   state.initial = Math.max(0, Number($("initialInside").value) || 0);
   state.peak = state.initial;
   state.events = [];
@@ -463,6 +475,8 @@ async function useMedia(media, resetLine = true) {
   video.src = media.url;
   video.load();
   state.sourceFps = media.info.fps;
+  state.displayFps = 0;
+  state.frameTimes = [];
   $("empty").hidden = true;
   $("sourceTitle").textContent = media.name;
   const attr = media.attribution || {};
@@ -496,6 +510,7 @@ async function useMedia(media, resetLine = true) {
 }
 async function cameraMode() {
   if (state.active || state.preparing) await finish(false);
+  closeCamera();
   state.mode = "camera";
   state.reviewing = false;
   video.pause();
@@ -509,10 +524,20 @@ async function cameraMode() {
   $("empty").hidden = false;
   $("sourceTitle").textContent = "USB camera";
   $("credit").textContent = "";
-  state.latest = null;
+  state.sourceFps = state.displayFps = 0;
+  state.frameTimes = [];
+  state.startClock = performance.now();
+  resetCount();
+  status("Ready when you are");
+  notice();
+  $("runNote").textContent =
+    "Open the camera, then place the line across the entrance.";
+  stats();
   buttons();
 }
 function closeCamera() {
+  state.cameraRequest++;
+  state.cameraOpening = false;
   if (state.stream) state.stream.getTracks().forEach((track) => track.stop());
   state.stream = null;
   video.srcObject = null;
@@ -520,12 +545,17 @@ function closeCamera() {
   $("openCamera").hidden = false;
 }
 async function openCamera() {
+  closeCamera();
+  const request = state.cameraRequest;
+  state.cameraOpening = true;
+  buttons();
+  status("Opening camera");
+  notice("If your browser asks, allow camera access to see the entrance.");
   try {
     if (!navigator.mediaDevices?.getUserMedia)
       throw new Error("Open this page at localhost to use a camera.");
-    closeCamera();
     const device = $("cameraSelect").value;
-    state.stream = await navigator.mediaDevices.getUserMedia({
+    const stream = await navigator.mediaDevices.getUserMedia({
       audio: false,
       video: {
         ...(device ? { deviceId: { exact: device } } : {}),
@@ -534,6 +564,11 @@ async function openCamera() {
         frameRate: { ideal: 30 },
       },
     });
+    if (request !== state.cameraRequest) {
+      stream.getTracks().forEach((track) => track.stop());
+      return;
+    }
+    state.stream = stream;
     video.srcObject = state.stream;
     video.controls = false;
     await video.play();
@@ -573,6 +608,7 @@ async function openCamera() {
     resetCount();
     buttons();
   } catch (error) {
+    if (request !== state.cameraRequest) return;
     closeCamera();
     const messages = {
       NotFoundError: "No camera found. Plug in the USB webcam, then try again.",
@@ -584,6 +620,11 @@ async function openCamera() {
     notice(messages[error.name] || error.message, true);
     status("Camera not open");
     buttons();
+  } finally {
+    if (request === state.cameraRequest) {
+      state.cameraOpening = false;
+      buttons();
+    }
   }
 }
 function setEditing(value) {
@@ -672,7 +713,7 @@ function stats() {
         : "";
   $("frameStats").textContent = state.active
     ? `${source} · ${state.trackingFps.toFixed(1)} fps tracking · ${state.latest?.inference_ms || 0} ms`
-    : state.media || state.stream
+    : (state.mode === "recording" ? state.media : state.stream)
       ? `${source} · ${state.reviewing ? "saved tracking" : "native playback"}`
       : "No video open";
 }
@@ -889,6 +930,8 @@ async function loadSession(id, changeSource = true) {
   }
   state.sessionId = id;
   state.reviewing = !!data.source;
+  state.savedLive = !data.source;
+  state.savedDuration = data.summary.duration_seconds;
   state.tracking = data.tracking;
   state.events = data.events;
   state.timeline = data.timeline;
@@ -1044,6 +1087,9 @@ $("recordingTab").onclick = async () => {
   }
 };
 $("openCamera").onclick = openCamera;
+$("cameraSelect").onchange = () => {
+  if (state.stream && !state.active && !state.preparing) openCamera();
+};
 $("closeCamera").onclick = async () => {
   await finish(false);
   closeCamera();
@@ -1137,12 +1183,16 @@ function animation(now) {
 }
 if (video.requestVideoFrameCallback) {
   const frameLoop = (now, metadata) => {
-    state.frameTimes.push(now);
-    state.frameTimes = state.frameTimes.filter((t) => now - t < 2000);
+    if (metadata.presentedFrames < (state.frameTimes.at(-1)?.frames || 0))
+      state.frameTimes = [];
+    state.frameTimes.push({ now, frames: metadata.presentedFrames });
+    state.frameTimes = state.frameTimes.filter((t) => now - t.now < 2000);
     state.displayFps =
       state.frameTimes.length > 1
-        ? (state.frameTimes.length - 1) / ((now - state.frameTimes[0]) / 1000)
+        ? (metadata.presentedFrames - state.frameTimes[0].frames) /
+          ((now - state.frameTimes[0].now) / 1000)
         : 0;
+    if (!state.active) stats();
     video.requestVideoFrameCallback(frameLoop);
   };
   video.requestVideoFrameCallback(frameLoop);

@@ -16,6 +16,13 @@ starting at zero and ending at two. Processing 538 sampled frames took 26.61 sec
 (20.2 updates/second) on an RTX A4000 using DirectML. This offline throughput measurement
 does not include browser capture or establish held-out accuracy.
 
+A complete native-player/WebSocket run also saved **4 in / 2 out / 2 inside** on
+December 1, 2026. Detailed tracking ran around 9–10 updates per second. At 26.21 seconds,
+Chromium reported 661 video frames and 11 dropped frames, consistent with the 25 fps
+source playing smoothly while sampled inference ran separately. The saved recording
+replayed with its observed boxes and timestamped count changes. This remains one
+calibrated example, not a church accuracy measurement.
+
 **Groups at the station** comes from
 [Loveleen Cherub / Pexels](https://www.pexels.com/video/a-group-of-people-walking-into-a-building-27831075/),
 under the [Pexels License](https://www.pexels.com/license/). The source has 489 frames,
