@@ -30,14 +30,15 @@ counts frames once for these files and decodes preview positions sequentially.
 
 ## Starting calibration
 
-Front-view sample preset: A `(0.55, 0.53)`, B `(0.98, 0.53)`, IN upward.
+Front-view sample preset: A `(0.55, 0.50)`, B `(0.83, 0.50)`, IN upward.
+This sits just inside the opening, away from people passing along the corridor.
 Treat this as an editable starting point, not a validated calibration for every clip.
 For the short crossing-paths clip, use an illustrative starting headcount of 1 for the
 participant who exits first. Full-store starting occupancy is unknown.
 
 ```powershell
 .venv\Scripts\traftrac.exe "PATH\EnterExitCrossingPaths1front.mpg" `
-  --name "CAVIAR doorway test" --line 0.55 0.53 0.98 0.53 `
+  --name "CAVIAR doorway test" --line 0.55 0.50 0.83 0.50 `
   --initial-inside 1 --model yolox_tiny --save-review
 ```
 
@@ -52,6 +53,35 @@ a person pausing at the doorway, someone leaving and returning, and a quiet peri
 
 The deterministic tests have known expected crossings. The real samples are initially
 manual smoke tests; the repository does not present the model's own output as ground truth.
+
+## Initial validation — December 1, 2026
+
+The short crossing-paths clip was decoded and run through YOLOX-Tiny, Trackers, and
+Supervision. With the reviewed preset, the full clip records **one exit and one entry**.
+An illustrative starting count of 1 goes to 0 and returns to 1. Cached real detector outputs
+were replayed to compare gate placements without repeatedly running neural inference.
+
+A wider line at y=0.53, extending to x=0.98, produced a false exit from a corridor passerby
+near the end of `TwoEnterShop1front`, even with the larger YOLOX-S detector. That full run
+reported 2 entries / 3 exits and correctly flagged a negative estimate. Moving the line
+just inside the opening, and shortening it, avoids counting the side corridor. This is
+why the sample preset is editable and review video is available.
+
+YOLOX-S outputs from the relevant sections of that longer clip were replayed with the
+reviewed preset. Each section starts a fresh tracker:
+
+| Recording seconds | Reviewed scenario | Observed inflow | Observed outflow |
+| --- | --- | --- | --- |
+| 18–23 | Couple enters | 2 | 0 |
+| 50–56 | Couple leaves | 0 | 2 |
+| 61–65.8 | Corridor passerby | 0 | 0 |
+
+This is a targeted regression check of the corrected calibration, not a new full-length
+run of the longer clip. The short-clip report covers its entire recording.
+
+These clips were used for calibration, not held-out accuracy evaluation. No accuracy
+percentage is claimed for them or for church footage. The faster Tiny detector also
+showed more drift in the initial low-resolution, overlapping-person tests.
 
 ## Attribution
 

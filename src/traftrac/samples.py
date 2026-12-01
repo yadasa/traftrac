@@ -18,7 +18,7 @@ SAMPLE_SHA256 = {
     "OneLeaveShopReenter1front": "8bc287e61b9cb9b614bb4c2e812a2db3f9d85caeb9074fbed5d9447ee916af5d",
 }
 # The front views share one fixed camera. IN points upward into the shop.
-SAMPLE_LINE = ((0.55, 0.53), (0.98, 0.53))
+SAMPLE_LINE = ((0.55, 0.50), (0.83, 0.50))
 
 
 def fetch_sample(name: str, directory: Path) -> Path:

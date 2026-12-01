@@ -144,6 +144,10 @@ The next USB-webcam increment will add a capture source with a monotonic live cl
 bounded frame buffering, disconnect handling, and explicit service start/stop/reset controls.
 This keeps recorded-video regression tests available while the live capture path develops.
 
+The default detector ran slower than real time in local CPU testing. The webcam phase needs
+its own performance check on the intended computer. After editing backend modules during
+development, stop and restart Streamlit; rerunning a page can retain old imported classes.
+
 ## Licenses
 
 Traftrac code is MIT. Supervision is MIT; Trackers and YOLOX are Apache-2.0.

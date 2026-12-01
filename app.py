@@ -74,7 +74,7 @@ def show_session(session_id: str):
         format_func=lambda v: f"{v} seconds",
         key=f"bucket-{session_id}",
     )
-    st.plotly_chart(timeline_figure(session, events, interval), use_container_width=True)
+    st.plotly_chart(timeline_figure(session, events, interval), width="stretch")
     rows = timeline_rows(session, events)
     if session["duration_seconds"] > 0:
         at = st.slider(
@@ -113,7 +113,7 @@ def show_session(session_id: str):
     with st.expander("Crossing events"):
         st.dataframe(
             pd.DataFrame(events, columns=["frame", "seconds", "track_id", "direction"]),
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )
 
@@ -268,7 +268,7 @@ st.caption(
     f"{info.width} × {info.height} · {info.fps:.2f} fps · {info.duration:.1f}s"
 )
 
-if st.button("Analyze recording", type="primary", use_container_width=True):
+if st.button("Analyze recording", type="primary", width="stretch"):
     try:
         started = recording_start(recorded_at)
         bar = st.progress(
