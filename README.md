@@ -154,8 +154,9 @@ video timing, exports, the live WebSocket protocol, invalid clocks/frames, bound
 and finishing while JPEG encoding is pending. CI runs on Windows and Linux.
 
 This prototype still needs validation at the church, a physical USB-camera soak test,
-and recovery testing on the intended computer. The current development computer had no
-connected camera during implementation. See the prioritized
+and recovery testing on the intended computer. A NexiGo N60 was detected during final
+checks; browser camera permission is needed to complete the live-preview hardware check.
+The webcam frame protocol is covered by automated tests. See the prioritized
 [production-readiness work](docs/PRODUCTION_READINESS.md).
 
 ## Licenses and design
