@@ -8,6 +8,36 @@ let config,
   retry,
   drawingFrame = 0;
 const views = new Map();
+let display;
+try { display = Dashboard.preferences(JSON.parse(localStorage.getItem("traftrac.dashboard") || "null")); }
+catch { display = Dashboard.preferences(null); }
+function saveDisplay() {
+  try { localStorage.setItem("traftrac.dashboard", JSON.stringify(display)); } catch {}
+  applyDisplay();
+}
+function applyDisplay() {
+  document.body.classList.toggle("operator-mode", display.operator);
+  $("operatorMode").setAttribute("aria-pressed", String(display.operator));
+  $("operatorMode").textContent = display.operator ? "Exit operator mode" : "Operator mode";
+  $("showLabels").checked = display.labels;
+  $("leaveFocus").hidden = !display.focused;
+  $("cameras").classList.toggle("has-focus", !!display.focused);
+  for (const item of Dashboard.ordered(config?.cameras || [], display.order)) {
+    const view = views.get(item.id);
+    if (!view) continue;
+    $("cameras").append(view.card);
+    view.card.hidden = !!display.focused && display.focused !== item.id;
+    view.focus.textContent = display.focused === item.id ? "All cameras" : "Focus";
+    view.focus.setAttribute("aria-pressed", String(display.focused === item.id));
+  }
+}
+function moveView(cameraId, delta) {
+  const list = Dashboard.ordered(config.cameras, display.order).map(c => c.id);
+  const index = list.indexOf(cameraId), target = index + delta;
+  if (index < 0 || target < 0 || target >= list.length) return;
+  [list[index], list[target]] = [list[target], list[index]];
+  display.order = list; saveDisplay();
+}
 const clone = (value) => structuredClone(value);
 const id = (prefix) => `${prefix}_${crypto.randomUUID().slice(0, 8)}`;
 const timeLabel = (s) =>
@@ -128,7 +158,7 @@ function renderConfig() {
     const floor = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     floor.setAttribute("viewBox", "0 0 200 130");
     floor.id = `door_floor_${door.id}`;
-    floor.hidden = door.mode !== "fused";
+    if (door.mode !== "fused") floor.setAttribute("hidden", "");
     card.append(header, counts, mode, floor);
     $("doors").append(card);
   }
@@ -141,10 +171,20 @@ function renderConfig() {
     label.append(name, element("small", "", door?.name || ""));
     const tools = element("div", "camera-tools"),
       cal = element("button", "button small secondary", "Calibrate"),
-      edit = element("button", "button small secondary", "Edit");
+      edit = element("button", "button small secondary", "Edit"),
+      focus = element("button", "button small secondary", "Focus"),
+      previous = element("button", "text-button reorder", "←"),
+      next = element("button", "text-button reorder", "→");
+    previous.setAttribute("aria-label", `Move ${camera.name} earlier`);
+    next.setAttribute("aria-label", `Move ${camera.name} later`);
+    previous.onclick = () => moveView(camera.id, -1);
+    next.onclick = () => moveView(camera.id, 1);
+    focus.setAttribute("aria-label", `Focus ${camera.name}`);
+    focus.onclick = () => { display.focused = display.focused === camera.id ? null : camera.id; saveDisplay(); };
     cal.onclick = () => openCalibration(camera);
     edit.onclick = () => openCamera(camera);
-    tools.append(cal, edit);
+    cal.classList.add("setup-control"); edit.classList.add("setup-control");
+    tools.append(previous, next, focus, cal, edit);
     header.append(label, tools);
     const picture = element("div", "camera-picture"),
       image = element("img"),
@@ -160,6 +200,8 @@ function renderConfig() {
     $("cameras").append(card);
     views.set(camera.id, {
       camera,
+      card,
+      focus,
       image,
       canvas,
       offline,
@@ -173,6 +215,8 @@ function renderConfig() {
       source: null,
     });
   }
+  if (!config.cameras.some(c => c.id === display.focused)) display.focused = null;
+  applyDisplay();
   if (latest.cameras) applyState(latest);
 }
 function drawFloor(svg, door, points) {
@@ -221,6 +265,15 @@ function applyState(data) {
     ? playbackEnded ? "Playback finished" : `${online}/${enabled.length} online`
     : "Disconnected";
   $("connection").classList.toggle("running", data.counting);
+  const healthItems = data.cameras.filter(c => config.cameras.some(v => v.id === c.id && v.enabled));
+  const healthSignature = healthItems.map(c => `${c.id}:${Dashboard.health(c, data.running).text}`).join();
+  if ($("healthBar").dataset.signature !== healthSignature) {
+    $("healthBar").dataset.signature = healthSignature;
+    $("healthBar").replaceChildren(...healthItems.map(c => {
+      const h = Dashboard.health(c, data.running), item = element("span", `health-item ${h.level}`, `${c.name}: ${h.text}`);
+      return item;
+    }));
+  }
   $("connect").hidden = data.running;
   $("disconnect").hidden = !data.running;
   $("start").hidden = data.counting;
@@ -319,9 +372,10 @@ function drawTimeline(rows) {
   if (!rows?.length) return;
   const ns = "http://www.w3.org/2000/svg",
     duration = Math.max(10, latest.seconds || 0, rows.at(-1).seconds),
+    start = Math.max(0, duration - (Number($("chartWindow").value) || duration)),
     minimum = Math.min(0, ...rows.map((r) => r.inside)),
     maximum = Math.max(1, ...rows.map((r) => r.inside)),
-    x = (t) => 45 + (t / duration) * 930,
+    x = (t) => 45 + ((Math.max(start, t) - start) / (duration - start)) * 930,
     y = (v) => 155 - ((v - minimum) / (maximum - minimum)) * 130;
   const add = (tag, attrs, text) => {
     const el = document.createElementNS(ns, tag);
@@ -351,8 +405,8 @@ function drawTimeline(rows) {
         value,
       );
   }
-  let path = `M${x(0)} ${y(rows[0].inside)}`;
-  for (const row of rows) path += `H${x(row.seconds)}V${y(row.inside)}`;
+  let path = `M${x(start)} ${y(Dashboard.atTime(rows, start).inside)}`;
+  for (const row of rows.filter(r => r.seconds >= start)) path += `H${x(row.seconds)}V${y(row.inside)}`;
   path += `H${x(duration)}`;
   add("path", {
     d: path,
@@ -364,15 +418,30 @@ function drawTimeline(rows) {
     add(
       "text",
       {
-        x: x((duration * i) / 5),
+        x: x(start + ((duration - start) * i) / 5),
         y: 185,
         "text-anchor": "middle",
         fill: "#526156",
         "font-size": 11,
       },
-      timeLabel((duration * i) / 5),
+      timeLabel(start + ((duration - start) * i) / 5),
     );
+  $("chartCursor").min = Math.floor(start);
+  $("chartCursor").max = Math.ceil(duration);
+  inspectTime(Number($("chartCursor").value));
 }
+function inspectTime(seconds) {
+  const row = Dashboard.atTime(latest.timeline || [], seconds);
+  $("chartReading").textContent = `${timeLabel(seconds)} · ${row?.inside ?? 0} inside · ${row?.inflow ?? 0} in · ${row?.outflow ?? 0} out`;
+}
+$("chartCursor").oninput = event => inspectTime(Number(event.target.value));
+$("chartWindow").onchange = () => drawTimeline(latest.timeline);
+$("timeline").onpointermove = event => {
+  const r = event.currentTarget.getBoundingClientRect(), end = Math.max(10, latest.seconds || 0),
+    start = Math.max(0, end - (Number($("chartWindow").value) || end));
+  const seconds = start + Math.max(0, Math.min(1, ((event.clientX-r.left)/r.width*1000-45)/930))*(end-start);
+  $("chartCursor").value = Math.round(seconds); inspectTime(seconds);
+};
 function animate() {
   for (const view of views.values()) {
     const c = view.canvas,
@@ -420,6 +489,7 @@ function animate() {
       ctx.strokeStyle = "#d9e2d3";
       ctx.lineWidth = 1.5;
       ctx.strokeRect(x, y, bw, bh);
+      if (!display.labels) continue;
       ctx.fillStyle = "#0b3324dd";
       ctx.fillRect(x, y - 19, 28, 18);
       ctx.fillStyle = "#fcfbf6";
@@ -905,6 +975,10 @@ $("siteSettingsForm").onsubmit = async (event) => {
   }
 };
 $("addCamera").onclick = () => openCamera();
+$("operatorMode").onclick = () => { display.operator = !display.operator; saveDisplay(); };
+$("showLabels").onchange = event => { display.labels = event.target.checked; saveDisplay(); };
+$("leaveFocus").onclick = () => { display.focused = null; saveDisplay(); };
+$("resetLayout").onclick = () => { display.order = []; display.focused = null; saveDisplay(); };
 $("addDoor").onclick = () => openDoor();
 for (const [key, path] of [
   ["connect", "/api/site/start"],

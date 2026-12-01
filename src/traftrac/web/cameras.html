@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="/static/style.css" />
     <link rel="stylesheet" href="/static/cameras.css" />
     <script src="/static/motion.js" defer></script>
+    <script src="/static/dashboard-utils.js" defer></script>
     <script type="module" src="/static/cameras.js"></script>
   </head>
   <body>
@@ -24,6 +25,7 @@
         <h1>Cameras</h1>
         <div class="header-actions">
           <span class="status" id="connection">Disconnected</span
+          ><button class="button secondary" id="operatorMode" aria-pressed="false">Operator mode</button
           ><button class="button secondary" id="settings">Settings</button
           ><button class="button primary" id="addCamera">Add camera</button>
         </div>
@@ -40,6 +42,12 @@
         </article>
       </section>
       <div class="notice" id="notice" role="status" hidden></div>
+      <div id="healthBar" class="health-bar" aria-label="Camera health"></div>
+      <div class="view-options">
+        <label class="check"><input id="showLabels" type="checkbox" checked />Track numbers</label>
+        <button class="text-button" id="resetLayout">Reset layout</button>
+        <button class="text-button" id="leaveFocus" hidden>All cameras</button>
+      </div>
       <section class="site-toolbar">
         <label class="field"
           >Name<input
@@ -67,7 +75,7 @@
       <div class="empty-cameras" id="emptyCameras" hidden>
         No cameras configured.
       </div>
-      <section>
+      <section class="setup-section">
         <div class="section-heading">
           <h2>Doors</h2>
           <button class="text-button" id="addDoor">Add door</button>
@@ -85,6 +93,11 @@
           role="img"
           aria-label="Combined occupancy over time"
         ></svg>
+        <div class="timeline-tools">
+          <label class="field">View<select id="chartWindow"><option value="0">Whole count</option><option value="300">Last 5 minutes</option><option value="900">Last 15 minutes</option></select></label>
+          <label class="field">Time<input id="chartCursor" type="range" min="0" max="1" step="1" value="0" aria-label="Inspect occupancy at time" /></label>
+          <output id="chartReading" for="chartCursor" aria-live="off">00:00 · 0 inside</output>
+        </div>
         <div id="exports" class="report-links" hidden>
           <a id="report" target="_blank" rel="noopener">Report ↗</a
           ><a id="csv" download>Crossings CSV</a>

@@ -280,6 +280,37 @@
   padding: 8px 10px;
   font-size: 12px;
 }
+.view-options, .health-bar, .timeline-tools { display:flex; align-items:center; flex-wrap:wrap; gap:12px; margin:12px 0 18px; }
+.view-options { justify-content:flex-end; }
+.health-bar { position:sticky; top:0; z-index:5; background:var(--cream, #f3f0e5); padding:10px 0; font-size:12px; }
+.health-item { border:1px solid var(--rule); border-radius:20px; padding:7px 12px; background:var(--paper); }
+.health-item.good { color:#176740; }
+.health-item.error, .health-item.warning { color:#8a3529; }
+.camera-tools { flex-wrap:wrap; justify-content:flex-end; }
+.camera-grid.has-focus { grid-template-columns:1fr; }
+.camera-grid.has-focus .camera-picture { max-height:72vh; }
+.camera-grid.has-focus .camera-card { width:100%; }
+.timeline-tools { padding:0 22px 20px; margin:0; }
+.timeline-tools .field { margin:0; }
+.timeline-tools output { font-size:13px; font-variant-numeric:tabular-nums; }
+.timeline-tools input[type=range] { padding:0; min-width:160px; accent-color:var(--green); }
+.operator-mode .setup-section, .operator-mode .setup-control, .operator-mode #settings,
+.operator-mode #addCamera, .operator-mode .reorder, .operator-mode #resetLayout { display:none; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline:3px solid #9b642d; outline-offset:3px; }
+.camera-tools button, .view-options button { min-height:40px; }
+@media (max-width:600px) {
+  .page-header { flex-direction:column; gap:14px; }
+  .header-actions { width:100%; justify-content:flex-start; }
+  .camera-card header { flex-wrap:wrap; }
+  .camera-tools { width:100%; justify-content:flex-start; }
+  .toolbar-buttons button { flex:1; min-height:44px; }
+  .metrics { position:sticky; top:0; z-index:6; background:#f3f0e5; padding:8px 0; }
+  .health-bar { position:static; }
+  .site-toolbar .field { max-width:none; }
+  .timeline-tools { align-items:stretch; }
+  .timeline-tools .field { flex:1; min-width:140px; }
+  .timeline-tools output { width:100%; }
+}
 @media (min-width: 1700px) {
   .camera-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
