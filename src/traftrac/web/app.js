@@ -1,0 +1,1172 @@
+const $ = (id) => document.getElementById(id);
+const video = $("video"),
+  canvas = $("overlay"),
+  ctx = canvas.getContext("2d");
+const capture = document.createElement("canvas"),
+  captureCtx = capture.getContext("2d");
+const state = {
+  mode: "recording",
+  media: null,
+  stream: null,
+  socket: null,
+  active: false,
+  preparing: false,
+  inFlight: false,
+  finishing: false,
+  editing: false,
+  drag: null,
+  reverse: false,
+  a: [0.2, 0.6],
+  b: [0.8, 0.6],
+  latest: null,
+  previous: null,
+  tracking: [],
+  events: [],
+  timeline: [],
+  initial: 0,
+  inside: 0,
+  inflow: 0,
+  outflow: 0,
+  peak: 0,
+  startClock: 0,
+  lastSent: -1,
+  sequence: 0,
+  sessionId: null,
+  reviewing: false,
+  internalSeek: false,
+  sourceFps: 0,
+  displayFps: 0,
+  trackingFps: 0,
+  resultTimes: [],
+  frameTimes: [],
+  lastChart: 0,
+  frameSourceTime: -1,
+  finishPromise: null,
+  finishResolve: null,
+  finishSent: false,
+};
+
+async function api(url, options = {}) {
+  const response = await fetch(url, options);
+  if (!response.ok) {
+    let message = "That didn’t work. Please try again.";
+    try {
+      const data = await response.json();
+      message = data.detail || message;
+    } catch {
+      /* no JSON */
+    }
+    throw new Error(message);
+  }
+  return response.json();
+}
+const jsonPost = (data) => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(data),
+});
+function notice(message = "", error = false) {
+  $("notice").textContent = message;
+  $("notice").hidden = !message;
+  $("notice").classList.toggle("error", error);
+}
+let toastTimer;
+function toast(message) {
+  $("toast").textContent = message;
+  $("toast").hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => ($("toast").hidden = true), 4500);
+}
+function status(message, running = false) {
+  $("status").replaceChildren(
+    Object.assign(document.createElement("i"), {}),
+    document.createTextNode(message),
+  );
+  $("status").classList.toggle("running", running);
+}
+function timeLabel(seconds) {
+  const value = Math.max(0, Math.floor(seconds || 0));
+  return `${Math.floor(value / 60)
+    .toString()
+    .padStart(2, "0")}:${(value % 60).toString().padStart(2, "0")}`;
+}
+function setNumber(id, value) {
+  const element = $(id);
+  if (element.textContent === String(value)) return;
+  element.textContent = value;
+  element.classList.remove("changed");
+  void element.offsetWidth;
+  element.classList.add("changed");
+}
+function numbers(inside, entered, exited) {
+  state.inside = inside;
+  state.inflow = entered;
+  state.outflow = exited;
+  state.peak = Math.max(state.peak, inside);
+  setNumber("inside", inside);
+  setNumber("inflow", entered);
+  setNumber("outflow", exited);
+  setNumber("peak", state.peak);
+  if (inside < 0)
+    notice(
+      "The estimate is below zero. Check the starting count and the direction of the line.",
+    );
+}
+function buttons() {
+  const ready =
+    video.readyState >= 2 &&
+    (state.mode === "recording" ? !!state.media : !!state.stream);
+  $("startButton").disabled =
+    !ready || state.active || state.preparing || state.finishing;
+  $("startButton").hidden = state.active || state.preparing;
+  $("stopButton").hidden = !state.active && !state.preparing;
+  $("stopButton").textContent = state.preparing ? "Cancel" : "Finish count";
+  $("lineButton").disabled = !ready || state.active || state.preparing;
+  $("flipButton").disabled = $("lineButton").disabled;
+  $("initialInside").disabled = state.active || state.preparing;
+  $("sessionName").disabled = state.active || state.preparing;
+  for (const id of [
+    "recordingTab",
+    "cameraTab",
+    "fileInput",
+    "sampleButton",
+    "pathButton",
+    "historyNav",
+  ])
+    $(id).disabled = state.active || state.preparing || state.finishing;
+  $("stageBadge").hidden = !ready;
+  $("stageBadge").textContent = state.active
+    ? state.mode === "camera"
+      ? "● Live count"
+      : "● Counting"
+    : state.reviewing
+      ? "Saved count"
+      : "Preview";
+}
+function clock() {
+  return state.mode === "camera"
+    ? Math.max(0, (performance.now() - state.startClock) / 1000)
+    : video.currentTime;
+}
+function videoRect() {
+  const width = canvas.clientWidth,
+    height = canvas.clientHeight;
+  const ratio = Math.min(
+    width / (video.videoWidth || 16),
+    height / (video.videoHeight || 9),
+  );
+  const w = (video.videoWidth || 16) * ratio,
+    h = (video.videoHeight || 9) * ratio;
+  return { x: (width - w) / 2, y: (height - h) / 2, w, h };
+}
+function viewPoint(p, rect) {
+  return [rect.x + p[0] * rect.w, rect.y + p[1] * rect.h];
+}
+function normalizePointer(event) {
+  const rect = canvas.getBoundingClientRect(),
+    image = videoRect();
+  return [
+    Math.max(0, Math.min(1, (event.clientX - rect.left - image.x) / image.w)),
+    Math.max(0, Math.min(1, (event.clientY - rect.top - image.y) / image.h)),
+  ];
+}
+function gate(rect) {
+  const a = viewPoint(state.a, rect),
+    b = viewPoint(state.b, rect);
+  ctx.strokeStyle = "#dceab8";
+  ctx.lineWidth = 2;
+  ctx.shadowColor = "#0008";
+  ctx.shadowBlur = 5;
+  ctx.beginPath();
+  ctx.moveTo(...a);
+  ctx.lineTo(...b);
+  ctx.stroke();
+  const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2],
+    dx = b[0] - a[0],
+    dy = b[1] - a[1],
+    length = Math.hypot(dx, dy) || 1;
+  const sign = state.reverse ? -1 : 1,
+    n = [(sign * dy) / length, (-sign * dx) / length];
+  const tip = [mid[0] + n[0] * 30, mid[1] + n[1] * 30];
+  ctx.beginPath();
+  ctx.moveTo(...mid);
+  ctx.lineTo(...tip);
+  ctx.lineTo(tip[0] - n[0] * 7 + n[1] * 5, tip[1] - n[1] * 7 - n[0] * 5);
+  ctx.moveTo(...tip);
+  ctx.lineTo(tip[0] - n[0] * 7 - n[1] * 5, tip[1] - n[1] * 7 + n[0] * 5);
+  ctx.stroke();
+  ctx.font = "600 10px Arial";
+  ctx.fillStyle = "#f3f0e5";
+  ctx.fillText("IN", tip[0] + 8, tip[1] + 3);
+  for (const [index, point] of [a, b].entries()) {
+    ctx.beginPath();
+    ctx.arc(...point, state.editing ? 8 : 4, 0, Math.PI * 2);
+    ctx.fillStyle = "#d9e2d3";
+    ctx.fill();
+    if (state.editing) {
+      ctx.strokeStyle = "#0b3324";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillText(index ? "B" : "A", point[0] + 12, point[1] - 9);
+    }
+  }
+  ctx.shadowBlur = 0;
+}
+function latestAt(rows, seconds) {
+  let lo = 0,
+    hi = rows.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (rows[mid].seconds <= seconds) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo - 1;
+}
+function boxesAt(seconds) {
+  if (state.reviewing) {
+    const index = latestAt(state.tracking, seconds);
+    if (index < 0) return [];
+    const current = state.tracking[index],
+      next = state.tracking[index + 1];
+    if (seconds - current.seconds > 0.8) return [];
+    if (!next || next.seconds - current.seconds > 0.6) return current.boxes;
+    const ratio = Math.max(
+      0,
+      Math.min(
+        1,
+        (seconds - current.seconds) / (next.seconds - current.seconds || 1),
+      ),
+    );
+    return current.boxes.map((person) => {
+      const target = next.boxes.find((b) => b.id === person.id);
+      return target
+        ? {
+            ...person,
+            box: person.box.map((v, i) => v + (target.box[i] - v) * ratio),
+          }
+        : person;
+    });
+  }
+  const last = state.latest,
+    before = state.previous;
+  if (!last || seconds - last.seconds > 0.8 || seconds < last.seconds - 0.05)
+    return [];
+  return last.boxes.map((person) => {
+    const old = before?.boxes.find((p) => p.id === person.id),
+      delta = last.seconds - (before?.seconds ?? last.seconds);
+    if (
+      !old ||
+      delta <= 0 ||
+      delta > 0.6 ||
+      Math.abs(person.box[0] - old.box[0]) > 0.2
+    )
+      return person;
+    const ahead = Math.min(0.12, Math.max(0, seconds - last.seconds)) / delta;
+    return {
+      ...person,
+      box: person.box.map((v, i) =>
+        Math.max(0, Math.min(1, v + (v - old.box[i]) * ahead)),
+      ),
+    };
+  });
+}
+function drawOverlay() {
+  const dpr = devicePixelRatio || 1,
+    width = canvas.clientWidth,
+    height = canvas.clientHeight;
+  if (
+    canvas.width !== Math.round(width * dpr) ||
+    canvas.height !== Math.round(height * dpr)
+  ) {
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  if (video.readyState < 2 || $("empty").hidden === false) return;
+  const rect = videoRect();
+  gate(rect);
+  if (!$("showBoxes").checked || state.editing) return;
+  for (const person of boxesAt(clock())) {
+    const [x1, y1, x2, y2] = person.box,
+      x = rect.x + x1 * rect.w,
+      y = rect.y + y1 * rect.h,
+      w = (x2 - x1) * rect.w,
+      h = (y2 - y1) * rect.h;
+    ctx.fillStyle = "#d9e2d308";
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = "#d9e2d3";
+    ctx.lineWidth = 1.5;
+    const l = Math.min(13, w * 0.3, h * 0.15);
+    ctx.beginPath();
+    for (const [px, py, sx, sy] of [
+      [x, y, 1, 1],
+      [x + w, y, -1, 1],
+      [x, y + h, 1, -1],
+      [x + w, y + h, -1, -1],
+    ]) {
+      ctx.moveTo(px, py + sy * l);
+      ctx.lineTo(px, py);
+      ctx.lineTo(px + sx * l, py);
+    }
+    ctx.stroke();
+    ctx.font = "600 10px Arial";
+    const label = `${person.id + 1}`;
+    ctx.fillStyle = "#0b3324dd";
+    ctx.fillRect(
+      x,
+      y - 18,
+      Math.max(23, ctx.measureText(label).width + 12),
+      17,
+    );
+    ctx.fillStyle = "#f3f0e5";
+    ctx.fillText(label, x + 6, y - 6);
+    ctx.beginPath();
+    ctx.arc(x + w / 2, y + h, 2.4, 0, Math.PI * 2);
+    ctx.fillStyle = "#dceab8";
+    ctx.fill();
+  }
+}
+function renderEvents(events = state.events) {
+  $("events").replaceChildren();
+  $("eventTotal").textContent = events.length;
+  if (!events.length) {
+    const li = document.createElement("li");
+    li.className = "quiet";
+    li.textContent = "People crossing the line will appear here.";
+    $("events").append(li);
+    return;
+  }
+  for (const event of events.slice(-5).reverse()) {
+    const li = document.createElement("li");
+    li.className = event.direction === "out" ? "out" : "in";
+    const arrow = document.createElement("span");
+    arrow.className = "event-arrow";
+    arrow.textContent = event.direction === "in" ? "↓" : "↑";
+    const label = document.createElement("span");
+    label.textContent = event.direction === "in" ? "Came in" : "Headed out";
+    const t = document.createElement("time");
+    t.textContent = timeLabel(event.seconds);
+    li.append(arrow, label, t);
+    $("events").append(li);
+  }
+}
+function drawTimeline() {
+  const rows = state.timeline,
+    duration = Math.max(10, rows.at(-1)?.seconds || clock() || 0),
+    max = Math.max(1, ...rows.map((r) => r.estimated_inside), state.initial),
+    min = Math.min(0, ...rows.map((r) => r.estimated_inside));
+  const x = (t) => 48 + (t / duration) * 930,
+    y = (v) => 152 - ((v - min) / (max - min || 1)) * 125;
+  const svg = $("chart");
+  svg.replaceChildren();
+  const ns = "http://www.w3.org/2000/svg";
+  const add = (tag, attrs, text) => {
+    const el = document.createElementNS(ns, tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    if (text !== undefined) el.textContent = text;
+    svg.append(el);
+    return el;
+  };
+  for (let i = 0; i <= 4; i++) {
+    const val = min + ((max - min) * i) / 4,
+      yp = y(val);
+    add("line", { x1: 48, x2: 978, y1: yp, y2: yp, stroke: "#17221b12" });
+    if (Number.isInteger(val))
+      add("text", { x: 31, y: yp + 3, "text-anchor": "end" }, val);
+  }
+  for (let i = 0; i <= 5; i++)
+    add(
+      "text",
+      { x: x((duration * i) / 5), y: 184, "text-anchor": "middle" },
+      timeLabel((duration * i) / 5),
+    );
+  if (rows.length) {
+    let path = `M ${x(0)} ${y(state.initial)}`;
+    let previous = state.initial;
+    for (const row of rows) {
+      path += ` L ${x(row.seconds)} ${y(previous)} L ${x(row.seconds)} ${y(row.estimated_inside)}`;
+      previous = row.estimated_inside;
+    }
+    path += ` L ${x(duration)} ${y(previous)}`;
+    add("path", {
+      d: `${path} L ${x(duration)} ${y(0)} L ${x(0)} ${y(0)} Z`,
+      fill: "#1767400d",
+    });
+    add("path", {
+      d: path,
+      fill: "none",
+      stroke: "#176740",
+      "stroke-width": 2.5,
+      "stroke-linejoin": "round",
+    });
+  }
+  const buckets = new Map();
+  for (const event of state.events) {
+    const bucket = Math.floor(event.seconds / Math.max(1, duration / 50));
+    buckets.set(
+      bucket,
+      (buckets.get(bucket) || 0) + (event.direction === "in" ? 1 : -1),
+    );
+  }
+  for (const [bucket, value] of buckets) {
+    const t = bucket * Math.max(1, duration / 50);
+    add("rect", {
+      x: x(t),
+      y: 158,
+      width: Math.max(3, 930 / 60),
+      height: Math.min(10, Math.abs(value) * 3 + 2),
+      fill: "#c89578",
+      rx: 1,
+    });
+  }
+  if (state.active || state.reviewing)
+    add("line", {
+      x1: x(Math.min(duration, clock())),
+      x2: x(Math.min(duration, clock())),
+      y1: 22,
+      y2: 158,
+      stroke: "#0b332450",
+      "stroke-dasharray": "3 4",
+    });
+  $("elapsed").textContent = timeLabel(clock());
+}
+function resetCount() {
+  state.initial = Math.max(0, Number($("initialInside").value) || 0);
+  state.peak = state.initial;
+  state.events = [];
+  state.tracking = [];
+  state.latest = state.previous = null;
+  state.timeline = [
+    { seconds: 0, inflow: 0, outflow: 0, estimated_inside: state.initial },
+  ];
+  state.reviewing = false;
+  numbers(state.initial, 0, 0);
+  renderEvents();
+  drawTimeline();
+  $("insideNote").textContent =
+    `Started with ${state.initial} ${state.initial === 1 ? "person" : "people"} inside`;
+  $("downloads").hidden = true;
+}
+async function useMedia(media, resetLine = true) {
+  if (state.active || state.preparing) await finish(false);
+  closeCamera();
+  state.mode = "recording";
+  state.media = media;
+  state.reviewing = false;
+  $("recordingTab").setAttribute("aria-selected", "true");
+  $("cameraTab").setAttribute("aria-selected", "false");
+  $("recordingTools").hidden = false;
+  $("cameraTools").hidden = true;
+  video.srcObject = null;
+  video.controls = true;
+  video.src = media.url;
+  video.load();
+  state.sourceFps = media.info.fps;
+  $("empty").hidden = true;
+  $("sourceTitle").textContent = media.name;
+  const attr = media.attribution || {};
+  $("credit").replaceChildren();
+  if (attr.source) {
+    const link = document.createElement("a");
+    link.href = attr.source;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.textContent = attr.credit || "Video source";
+    $("credit").append(
+      link,
+      document.createTextNode(
+        ` · ${attr.license || ""} · ${media.info.width} × ${media.info.height} · ${media.info.fps.toFixed(2)} fps`,
+      ),
+    );
+  }
+  if (resetLine) {
+    state.a = attr.line?.[0] || [0.2, 0.6];
+    state.b = attr.line?.[1] || [0.8, 0.6];
+    state.reverse = !!attr.reverse;
+    if (attr.initial_inside !== undefined)
+      $("initialInside").value = attr.initial_inside;
+    if (attr.model) $("model").value = attr.model;
+    resetCount();
+  }
+  $("runNote").textContent = "Place the line across the entrance, then start.";
+  notice(attr.note || "");
+  status("Ready when you are");
+  buttons();
+}
+async function cameraMode() {
+  if (state.active || state.preparing) await finish(false);
+  state.mode = "camera";
+  state.reviewing = false;
+  video.pause();
+  video.removeAttribute("src");
+  video.srcObject = null;
+  video.load();
+  $("recordingTab").setAttribute("aria-selected", "false");
+  $("cameraTab").setAttribute("aria-selected", "true");
+  $("recordingTools").hidden = true;
+  $("cameraTools").hidden = false;
+  $("empty").hidden = false;
+  $("sourceTitle").textContent = "USB camera";
+  $("credit").textContent = "";
+  state.latest = null;
+  buttons();
+}
+function closeCamera() {
+  if (state.stream) state.stream.getTracks().forEach((track) => track.stop());
+  state.stream = null;
+  video.srcObject = null;
+  $("closeCamera").hidden = true;
+  $("openCamera").hidden = false;
+}
+async function openCamera() {
+  try {
+    if (!navigator.mediaDevices?.getUserMedia)
+      throw new Error("Open this page at localhost to use a camera.");
+    closeCamera();
+    const device = $("cameraSelect").value;
+    state.stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: {
+        ...(device ? { deviceId: { exact: device } } : {}),
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+        frameRate: { ideal: 30 },
+      },
+    });
+    video.srcObject = state.stream;
+    video.controls = false;
+    await video.play();
+    state.sourceFps =
+      state.stream.getVideoTracks()[0].getSettings().frameRate || 30;
+    const devices = (await navigator.mediaDevices.enumerateDevices()).filter(
+      (d) => d.kind === "videoinput",
+    );
+    $("cameraSelect").replaceChildren();
+    for (const [i, d] of devices.entries()) {
+      const option = document.createElement("option");
+      option.value = d.deviceId;
+      option.textContent = d.label || `Camera ${i + 1}`;
+      $("cameraSelect").append(option);
+    }
+    if (device) $("cameraSelect").value = device;
+    const chosen = state.stream.getVideoTracks()[0];
+    chosen.addEventListener("ended", () => {
+      finish(false);
+      closeCamera();
+      notice(
+        "The camera disconnected. Plug it back in, then open it again.",
+        true,
+      );
+      $("empty").hidden = false;
+      buttons();
+    });
+    $("empty").hidden = true;
+    $("closeCamera").hidden = false;
+    $("openCamera").hidden = true;
+    notice();
+    status("Camera open");
+    $("sourceTitle").textContent = chosen.label || "USB camera";
+    state.startClock = performance.now();
+    state.a = [0.2, 0.6];
+    state.b = [0.8, 0.6];
+    resetCount();
+    buttons();
+  } catch (error) {
+    closeCamera();
+    const messages = {
+      NotFoundError: "No camera found. Plug in the USB webcam, then try again.",
+      NotAllowedError:
+        "Camera access is off. Allow this page to use the camera, then try again.",
+      NotReadableError:
+        "The camera is busy. Close it in other apps, then try again.",
+    };
+    notice(messages[error.name] || error.message, true);
+    status("Camera not open");
+    buttons();
+  }
+}
+function setEditing(value) {
+  state.editing = value;
+  $("stage").classList.toggle("editing", value);
+  $("lineHint").hidden = !value;
+  $("lineButton").textContent = value
+    ? "Done placing the line"
+    : "Place the line";
+}
+canvas.addEventListener("pointerdown", (event) => {
+  if (!state.editing) return;
+  const p = normalizePointer(event),
+    distance = (q) =>
+      Math.hypot(
+        (q[0] - p[0]) * canvas.clientWidth,
+        (q[1] - p[1]) * canvas.clientHeight,
+      );
+  state.drag = distance(state.a) < distance(state.b) ? "a" : "b";
+  state[state.drag] = p;
+  canvas.setPointerCapture(event.pointerId);
+});
+canvas.addEventListener("pointermove", (event) => {
+  if (state.drag) state[state.drag] = normalizePointer(event);
+});
+canvas.addEventListener("pointerup", () => {
+  state.drag = null;
+});
+function framePacket(blob, seconds, index) {
+  return blob.arrayBuffer().then((jpeg) => {
+    const bytes = new Uint8Array(12 + jpeg.byteLength),
+      view = new DataView(bytes.buffer);
+    view.setFloat64(0, seconds, true);
+    view.setUint32(8, index, true);
+    bytes.set(new Uint8Array(jpeg), 12);
+    return bytes;
+  });
+}
+function sampleFrame() {
+  if (
+    !state.active ||
+    state.inFlight ||
+    state.finishing ||
+    video.readyState < 2 ||
+    (state.mode === "recording" && video.paused)
+  )
+    return;
+  const seconds = clock(),
+    target = Number($("targetFps").value);
+  if (seconds - state.lastSent < 1 / target - 0.003) return;
+  state.lastSent = seconds;
+  state.inFlight = true;
+  const sequence = state.sequence++,
+    socket = state.socket;
+  captureCtx.drawImage(video, 0, 0, capture.width, capture.height);
+  capture.toBlob(
+    async (blob) => {
+      try {
+        if (!blob) throw new Error("Could not read the video frame.");
+        const packet = await framePacket(blob, seconds, sequence);
+        if (
+          (state.active || state.finishing) &&
+          socket === state.socket &&
+          socket.readyState === WebSocket.OPEN
+        )
+          socket.send(packet);
+        else state.inFlight = false;
+      } catch (error) {
+        state.inFlight = false;
+        notice(error.message, true);
+        finish(false);
+      } finally {
+        if (state.finishing && !state.inFlight) sendFinish();
+      }
+    },
+    "image/jpeg",
+    0.82,
+  );
+}
+function stats() {
+  const source =
+    state.displayFps > 0 && !video.paused
+      ? `${state.displayFps.toFixed(1)} fps display`
+      : state.sourceFps
+        ? `${state.sourceFps.toFixed(0)} fps video`
+        : "";
+  $("frameStats").textContent = state.active
+    ? `${source} · ${state.trackingFps.toFixed(1)} fps tracking · ${state.latest?.inference_ms || 0} ms`
+    : state.media || state.stream
+      ? `${source} · ${state.reviewing ? "saved tracking" : "native playback"}`
+      : "No video open";
+}
+async function startCount() {
+  const initial = Number($("initialInside").value);
+  if (!Number.isInteger(initial) || initial < 0) {
+    notice("Enter a whole starting count of zero or more.", true);
+    return;
+  }
+  if (Math.hypot(state.a[0] - state.b[0], state.a[1] - state.b[1]) < 0.02) {
+    notice("Move the line endpoints farther apart.", true);
+    return;
+  }
+  setEditing(false);
+  resetCount();
+  notice();
+  state.preparing = true;
+  state.finishing = false;
+  state.finishSent = false;
+  state.finishPromise = null;
+  state.inFlight = false;
+  state.lastSent = -1;
+  state.sequence = 0;
+  state.resultTimes = [];
+  buttons();
+  status("Getting tracking ready");
+  $("runNote").textContent = "The video will play when tracking is ready.";
+  if (state.mode === "recording") {
+    video.pause();
+    state.internalSeek = true;
+    video.currentTime = 0;
+  }
+  const scale = Math.min(1, 960 / video.videoWidth, 720 / video.videoHeight);
+  capture.width = Math.round(video.videoWidth * scale);
+  capture.height = Math.round(video.videoHeight * scale);
+  const socket = new WebSocket(
+    `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/count`,
+  );
+  state.socket = socket;
+  socket.onopen = () =>
+    socket.send(
+      JSON.stringify({
+        mode: state.mode,
+        media_id: state.media?.id,
+        name: $("sessionName").value,
+        width: capture.width,
+        height: capture.height,
+        fps: Number($("targetFps").value),
+        source_fps: state.sourceFps,
+        device: $("device").value,
+        config: {
+          line_start: state.a,
+          line_end: state.b,
+          reverse: state.reverse,
+          initial_inside: initial,
+          model: $("model").value,
+          crossing_margin: Number($("margin").value),
+        },
+      }),
+    );
+  socket.onmessage = async (event) => {
+    const data = JSON.parse(event.data);
+    if (data.type === "loading") {
+      status("Getting tracking ready");
+      return;
+    }
+    if (data.type === "ready") {
+      state.sessionId = data.session_id;
+      state.preparing = false;
+      state.active = true;
+      state.startClock = performance.now();
+      state.internalSeek = false;
+      buttons();
+      status("Counting", true);
+      $("runNote").textContent =
+        data.provider === "CPUExecutionProvider"
+          ? "Counting on the CPU"
+          : "GPU tracking is on";
+      $("timelineCaption").textContent =
+        "Move over the timeline to read the count at any point.";
+      await video.play().catch(() => {});
+      return;
+    }
+    if (data.type === "frame") {
+      state.inFlight = false;
+      state.previous = state.latest;
+      state.latest = data;
+      state.tracking.push(data);
+      state.events.push(...data.events);
+      numbers(data.inside, data.inflow, data.outflow);
+      const last = state.timeline.at(-1);
+      if (last.inflow !== data.inflow || last.outflow !== data.outflow)
+        state.timeline.push({
+          seconds: data.seconds,
+          inflow: data.inflow,
+          outflow: data.outflow,
+          estimated_inside: data.inside,
+        });
+      const now = performance.now();
+      state.resultTimes.push(now);
+      state.resultTimes = state.resultTimes.filter((t) => now - t < 2000);
+      state.trackingFps =
+        state.resultTimes.length > 1
+          ? (state.resultTimes.length - 1) /
+            ((now - state.resultTimes[0]) / 1000)
+          : 0;
+      if (data.events.length) renderEvents();
+      stats();
+      if (state.finishing) sendFinish();
+      return;
+    }
+    if (data.type === "finished") {
+      const id = data.session_id;
+      state.active = state.preparing = false;
+      socket.expectedClose = true;
+      socket.close();
+      try {
+        await loadSession(id, false);
+        toast("Count saved on this computer.");
+      } catch (error) {
+        notice(error.message, true);
+      } finally {
+        state.finishing = false;
+        state.finishResolve?.();
+        state.finishResolve = null;
+        buttons();
+      }
+      return;
+    }
+    if (data.type === "error") {
+      notice(data.message, true);
+      state.active = state.preparing = state.finishing = false;
+      state.inFlight = false;
+      buttons();
+      status("Count stopped");
+      socket.expectedClose = true;
+      socket.close();
+      state.finishResolve?.();
+      state.finishResolve = null;
+    }
+  };
+  socket.onerror = () => {
+    notice(
+      "The tracking connection stopped. Check that Traftrac is still running.",
+      true,
+    );
+  };
+  socket.onclose = () => {
+    if (socket !== state.socket || socket.expectedClose) return;
+    if (state.active || state.preparing || state.finishing) {
+      state.active = state.preparing = state.finishing = false;
+      state.inFlight = false;
+      status("Connection closed");
+      notice(
+        "The count stopped when the connection closed. Recorded crossings are kept in Past counts.",
+      );
+      state.finishResolve?.();
+      state.finishResolve = null;
+      buttons();
+    }
+  };
+}
+function sendFinish() {
+  if (!state.finishSent && state.socket?.readyState === WebSocket.OPEN) {
+    state.finishSent = true;
+    state.socket.send(
+      JSON.stringify({ type: "finish", complete: state.completed }),
+    );
+  }
+}
+async function finish(complete = false) {
+  if (state.preparing) {
+    if (state.socket) {
+      state.socket.expectedClose = true;
+      state.socket.close();
+    }
+    state.preparing = false;
+    state.active = false;
+    status("Ready when you are");
+    buttons();
+    return;
+  }
+  if (state.finishing) return state.finishPromise;
+  if (!state.active) return;
+  state.finishPromise = new Promise(
+    (resolve) => (state.finishResolve = resolve),
+  );
+  state.completed = complete;
+  state.active = false;
+  state.finishing = true;
+  buttons();
+  status("Saving the count");
+  if (state.mode === "recording") video.pause();
+  if (!state.inFlight) sendFinish();
+  return state.finishPromise;
+}
+async function loadSession(id, changeSource = true) {
+  const data = await api(`/api/sessions/${id}`);
+  if (changeSource) {
+    closeCamera();
+    if (data.source) await useMedia(data.source, false);
+    else {
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+      $("empty").hidden = false;
+      $("sourceTitle").textContent = data.summary.source_name;
+    }
+  }
+  state.sessionId = id;
+  state.reviewing = !!data.source;
+  state.tracking = data.tracking;
+  state.events = data.events;
+  state.timeline = data.timeline;
+  state.initial = data.summary.starting_inside;
+  state.peak = data.summary.peak_inside;
+  const config = data.summary.configuration;
+  state.a = config.line_start;
+  state.b = config.line_end;
+  state.reverse = config.reverse;
+  $("sessionName").value = data.summary.name;
+  $("initialInside").value = state.initial;
+  numbers(
+    data.summary.estimated_inside,
+    data.summary.inflow,
+    data.summary.outflow,
+  );
+  setNumber("peak", state.peak);
+  renderEvents();
+  drawTimeline();
+  $("insideNote").textContent =
+    `Started with ${state.initial} ${state.initial === 1 ? "person" : "people"} inside`;
+  $("downloads").hidden = false;
+  $("csvDownload").href = `/api/sessions/${id}/export/timeline.csv`;
+  $("reportDownload").href = `/api/sessions/${id}/export/report.html`;
+  $("runNote").textContent = data.source
+    ? "Play the recording to review the tracking."
+    : "Live video wasn’t saved. The count and timeline are here.";
+  $("timelineCaption").textContent =
+    data.summary.status === "complete"
+      ? "Saved count · hover over the timeline, or replay the video."
+      : `Saved ${data.summary.status} count · covers the frames that were processed.`;
+  if (data.summary.negative_occupancy_detected)
+    notice(
+      "This estimate went below zero. Check the starting count, the line, and the review video.",
+    );
+  else notice();
+  if (data.source && changeSource) {
+    state.internalSeek = true;
+    video.currentTime = 0;
+    state.internalSeek = false;
+  }
+  status("Saved count");
+  stats();
+  buttons();
+}
+async function showHistory() {
+  $("historyDialog").showModal();
+  $("historyList").textContent = "Opening past counts…";
+  try {
+    const rows = await api("/api/sessions");
+    $("historyList").replaceChildren();
+    if (!rows.length)
+      $("historyList").textContent = "Your saved counts will appear here.";
+    for (const row of rows) {
+      const button = document.createElement("button");
+      button.className = "history-row";
+      const text = document.createElement("span"),
+        title = document.createElement("strong"),
+        detail = document.createElement("small");
+      title.textContent = row.name;
+      detail.textContent = `${row.inflow} in · ${row.outflow} out · ${row.estimated_inside} inside · ${row.status}`;
+      text.append(title, detail);
+      button.append(text, document.createTextNode("↗"));
+      button.onclick = async () => {
+        try {
+          await finish(false);
+          await loadSession(row.session_id);
+          $("historyDialog").close();
+        } catch (e) {
+          notice(e.message, true);
+        }
+      };
+      $("historyList").append(button);
+    }
+  } catch (e) {
+    $("historyList").textContent = e.message;
+  }
+}
+async function showSamples() {
+  $("samplesDialog").showModal();
+  $("sampleList").textContent = "Opening recordings…";
+  try {
+    const data = await api("/api/info");
+    $("sampleList").replaceChildren();
+    for (const sample of data.samples) {
+      const button = document.createElement("button");
+      button.className = "sample-row";
+      const text = document.createElement("span"),
+        title = document.createElement("strong"),
+        detail = document.createElement("small");
+      title.textContent = sample.name;
+      detail.textContent = sample.description;
+      text.append(title, detail);
+      button.append(text, document.createTextNode("↗"));
+      button.onclick = async () => {
+        button.disabled = true;
+        detail.textContent = "Opening the video…";
+        try {
+          const media = await api(`/api/samples/${sample.key}`, {
+            method: "POST",
+          });
+          await useMedia(media);
+          $("samplesDialog").close();
+        } catch (e) {
+          detail.textContent = e.message;
+          button.disabled = false;
+        }
+      };
+      $("sampleList").append(button);
+    }
+  } catch (e) {
+    $("sampleList").textContent = e.message;
+  }
+}
+$("fileInput").addEventListener("change", async (event) => {
+  const file = event.target.files[0];
+  if (!file) return;
+  try {
+    status("Opening your video");
+    const form = new FormData();
+    form.append("file", file);
+    await useMedia(
+      await api("/api/media/upload", { method: "POST", body: form }),
+    );
+  } catch (e) {
+    notice(e.message, true);
+    status("Video not open");
+  }
+});
+$("pathButton").onclick = async () => {
+  const path = prompt("Path to the recording on this computer");
+  if (!path) return;
+  try {
+    await useMedia(await api("/api/media/local", jsonPost({ path })));
+  } catch (e) {
+    notice(e.message, true);
+  }
+};
+$("sampleButton").onclick = showSamples;
+$("cameraTab").onclick = cameraMode;
+$("recordingTab").onclick = async () => {
+  if (state.active || state.preparing) await finish(false);
+  closeCamera();
+  state.mode = "recording";
+  if (state.media) await useMedia(state.media);
+  else {
+    $("recordingTab").setAttribute("aria-selected", "true");
+    $("cameraTab").setAttribute("aria-selected", "false");
+    $("recordingTools").hidden = false;
+    $("cameraTools").hidden = true;
+    $("empty").hidden = false;
+    buttons();
+  }
+};
+$("openCamera").onclick = openCamera;
+$("closeCamera").onclick = async () => {
+  await finish(false);
+  closeCamera();
+  $("empty").hidden = false;
+  $("sourceTitle").textContent = "USB camera";
+  buttons();
+  status("Camera closed");
+};
+$("startButton").onclick = startCount;
+$("stopButton").onclick = () => finish(false);
+$("lineButton").onclick = () => setEditing(!state.editing);
+$("flipButton").onclick = () => (state.reverse = !state.reverse);
+$("settingsButton").onclick = () => {
+  if (state.active || state.preparing) {
+    toast("Finish this count before changing its settings.");
+    return;
+  }
+  $("settingsDialog").showModal();
+};
+$("targetFps").oninput = () => {
+  $("fpsLabel").textContent =
+    `Up to ${$("targetFps").value} fps; video playback keeps its original speed.`;
+};
+$("historyNav").onclick = showHistory;
+$("closeHistory").onclick = () => $("historyDialog").close();
+$("closeSamples").onclick = () => $("samplesDialog").close();
+$("watchNav").onclick = () => $("historyDialog").close();
+$("initialInside").oninput = () => {
+  if (!state.active && !state.reviewing) {
+    state.initial = Number($("initialInside").value) || 0;
+    state.peak = state.initial;
+    numbers(state.initial, 0, 0);
+    drawTimeline();
+    $("insideNote").textContent = `Starting with ${state.initial} inside`;
+  }
+};
+video.addEventListener("loadeddata", () => {
+  buttons();
+  stats();
+});
+video.addEventListener("ended", () => {
+  if (state.active) finish(true);
+});
+video.addEventListener("seeking", () => {
+  if (state.active && !state.internalSeek) {
+    finish(false);
+    notice(
+      "Playback moved. This count was saved; start a new count from the beginning to count the whole recording.",
+    );
+  }
+});
+video.addEventListener("pause", () => {
+  if (state.active && state.mode === "recording") status("Paused");
+});
+video.addEventListener("play", () => {
+  if (state.active) status("Counting", true);
+});
+function syncReplay() {
+  if (!state.reviewing) return;
+  const index = latestAt(state.timeline, clock());
+  if (index >= 0) {
+    const row = state.timeline[index];
+    numbers(row.estimated_inside, row.inflow, row.outflow);
+  }
+  renderEvents(state.events.filter((e) => e.seconds <= clock()));
+}
+video.addEventListener("seeked", syncReplay);
+video.addEventListener("timeupdate", syncReplay);
+video.addEventListener("error", () => {
+  if (video.getAttribute("src"))
+    notice(
+      "This video could not play in the browser. Try an H.264 MP4 recording.",
+      true,
+    );
+});
+function animation(now) {
+  drawOverlay();
+  sampleFrame();
+  if (state.reviewing && !video.paused) {
+    const index = latestAt(state.timeline, clock());
+    if (index >= 0) {
+      const row = state.timeline[index];
+      numbers(row.estimated_inside, row.inflow, row.outflow);
+    }
+  }
+  if (now - state.lastChart > 250) {
+    drawTimeline();
+    state.lastChart = now;
+  }
+  requestAnimationFrame(animation);
+}
+if (video.requestVideoFrameCallback) {
+  const frameLoop = (now, metadata) => {
+    state.frameTimes.push(now);
+    state.frameTimes = state.frameTimes.filter((t) => now - t < 2000);
+    state.displayFps =
+      state.frameTimes.length > 1
+        ? (state.frameTimes.length - 1) / ((now - state.frameTimes[0]) / 1000)
+        : 0;
+    video.requestVideoFrameCallback(frameLoop);
+  };
+  video.requestVideoFrameCallback(frameLoop);
+}
+const heartbeat = setInterval(() => {
+  if (state.socket?.readyState === WebSocket.OPEN)
+    state.socket.send(JSON.stringify({ type: "ping" }));
+}, 30000);
+window.addEventListener("pagehide", () => {
+  clearInterval(heartbeat);
+  closeCamera();
+  state.socket?.close();
+});
+$("chart").addEventListener("pointermove", (event) => {
+  const rect = $("chart").getBoundingClientRect(),
+    x = ((event.clientX - rect.left) / rect.width) * 1000,
+    duration = Math.max(10, state.timeline.at(-1)?.seconds || 0),
+    seconds = Math.max(0, Math.min(duration, ((x - 48) / 930) * duration)),
+    index = latestAt(state.timeline, seconds),
+    row = state.timeline[Math.max(0, index)];
+  if (!row) return;
+  const tip = $("chartTip");
+  tip.textContent = `${timeLabel(seconds)} · ${row.estimated_inside} inside · ${row.inflow} in · ${row.outflow} out`;
+  tip.hidden = false;
+  tip.style.left = `${Math.min(rect.width - 270, Math.max(0, event.clientX - rect.left))}px`;
+});
+$("chart").addEventListener(
+  "pointerleave",
+  () => ($("chartTip").hidden = true),
+);
+resetCount();
+requestAnimationFrame(animation);

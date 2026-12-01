@@ -54,12 +54,21 @@ def file_sha256(path: Path) -> str:
 
 
 class PersonDetector:
-    def __init__(self, model_path: Path, threshold: float = 0.1):
+    def __init__(self, model_path: Path, threshold: float = 0.1, device: str = "auto"):
         options = ort.SessionOptions()
-        options.intra_op_num_threads = min(4, os.cpu_count() or 1)
+        options.intra_op_num_threads = min(2, os.cpu_count() or 1)
+        available = ort.get_available_providers()
+        providers = ["CPUExecutionProvider"]
+        if device != "cpu" and "DmlExecutionProvider" in available:
+            options.enable_mem_pattern = False
+            options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+            providers.insert(0, "DmlExecutionProvider")
+        elif device != "cpu" and "CUDAExecutionProvider" in available:
+            providers.insert(0, "CUDAExecutionProvider")
         self.session = ort.InferenceSession(
-            str(model_path), sess_options=options, providers=["CPUExecutionProvider"]
+            str(model_path), sess_options=options, providers=providers
         )
+        self.provider = self.session.get_providers()[0]
         self.input = self.session.get_inputs()[0]
         _, channels, self.height, self.width = self.input.shape
         if channels != 3 or not isinstance(self.height, int) or not isinstance(self.width, int):
@@ -101,11 +110,14 @@ class PersonDetector:
             class_id=np.zeros(int(valid.sum()), dtype=int),
         ).with_nms(threshold=0.45)
 
+    def warmup(self):
+        self.detect(np.zeros((self.height, self.width, 3), dtype=np.uint8))
 
-def prepare_detector(config, directory: Path) -> PersonDetector:
+
+def prepare_detector(config, directory: Path, device: str = "auto") -> PersonDetector:
     path = download_file(
         MODEL_URL.format(name=config.model),
         directory / f"{config.model}.onnx",
         MODEL_SHA256[config.model],
     )
-    return PersonDetector(path, config.detection_threshold)
+    return PersonDetector(path, config.detection_threshold, device)

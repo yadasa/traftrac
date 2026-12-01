@@ -79,7 +79,7 @@ def timeline_figure(session: dict, events: list[dict], bucket_seconds: int = 60)
             y=frame.estimated_inside,
             name="Estimated inside",
             mode="lines",
-            line={"shape": "hv", "color": "#22b8a8", "width": 3},
+            line={"shape": "hv", "color": "#176740", "width": 3},
             fill="tozeroy",
             hovertemplate="%{x:.2f}s · %{y} people<extra></extra>",
         ),
@@ -89,7 +89,10 @@ def timeline_figure(session: dict, events: list[dict], bucket_seconds: int = 60)
     if events:
         data = pd.DataFrame(events)
         data["bucket"] = (data.seconds // bucket_seconds).astype(int) * bucket_seconds
-        for direction, label, color in (("in", "Inflow", "#22b8a8"), ("out", "Outflow", "#f4a261")):
+        for direction, label, color in (
+            ("in", "Coming in", "#176740"),
+            ("out", "Heading out", "#c89578"),
+        ):
             counts = data[data.direction == direction].groupby("bucket").size()
             widths = np.minimum(bucket_seconds, session["duration_seconds"] - counts.index)
             figure.add_trace(
@@ -106,7 +109,8 @@ def timeline_figure(session: dict, events: list[dict], bucket_seconds: int = 60)
             )
     figure.update_layout(
         height=570,
-        template="plotly_dark",
+        template="plotly_white",
+        font={"color": "#17221b", "family": "Arial, sans-serif"},
         barmode="group",
         margin={"l": 20, "r": 20, "t": 50, "b": 20},
         paper_bgcolor="rgba(0,0,0,0)",
@@ -142,15 +146,15 @@ def export_session(store: Store, session_id: str, output_root: Path) -> Path:
     document = f"""<!doctype html><html lang="en"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{name} · Traftrac</title>
-    <style>body{{background:#101722;color:#edf3f8;font:16px system-ui;margin:3% auto;
+    <style>body{{background:#f3f0e5;color:#17221b;font:16px system-ui;margin:3% auto;
     max-width:1100px;
     padding:24px}}h1{{font-weight:650}}.cards{{display:flex;gap:24px;flex-wrap:wrap}}
-    .card{{background:#192432;padding:20px;min-width:130px;border-radius:12px}}
-    b{{display:block;font-size:32px;color:#22b8a8}}.alert{{color:#f4a261}}</style>
+    .card{{background:#fcfbf6;padding:20px;min-width:130px;border-radius:12px}}
+    b{{display:block;font-size:32px;color:#176740}}.alert{{color:#8b4d30}}</style>
     <h1>{name}</h1><p>{html.escape(session["source_name"])} · {stats["duration_seconds"]:.1f}s
     · Status: {html.escape(session["status"])}</p><div class="cards">
-    <div class="card">Inflow<b>{stats["inflow"]}</b></div>
-    <div class="card">Outflow<b>{stats["outflow"]}</b></div>
+    <div class="card">Coming in<b>{stats["inflow"]}</b></div>
+    <div class="card">Heading out<b>{stats["outflow"]}</b></div>
     <div class="card">Estimated inside<b>{stats["estimated_inside"]}</b></div>
     <div class="card">Peak inside<b>{stats["peak_inside"]}</b></div></div>{alert}{chart}
     <p>Starting headcount: {session["initial_inside"]}. Occupancy = starting headcount + inflow −

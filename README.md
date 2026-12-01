@@ -1,15 +1,12 @@
 # Traftrac
 
-Local video analysis for a single entrance: **inflow, outflow, and estimated occupancy over time**.
-Built with [Supervision](https://github.com/roboflow/supervision) and
-[Trackers](https://github.com/roboflow/trackers), with a local YOLOX ONNX person detector.
+Watch one entrance and follow **arrivals, departures, and estimated occupancy over time**.
+Recordings and USB webcams use the same [Supervision](https://github.com/roboflow/supervision)
+and [Trackers](https://github.com/roboflow/trackers) counting engine, with a local YOLOX detector.
 
-The first prototype processes recorded video. USB webcam capture is the next phase;
-the detector, tracker, counting logic, and reporting are independent of the recording reader.
+## Open the app
 
-## Run on Windows
-
-Requires Python 3.11 or newer; development and CI use Python 3.12. No GPU or API key is needed.
+Requires Python 3.11 or newer; development and CI use Python 3.12. No API key is needed.
 
 ```powershell
 git clone https://github.com/yadasa/traftrac.git
@@ -18,9 +15,10 @@ cd traftrac
 .\run.ps1
 ```
 
-Open **http://127.0.0.1:8501**. The app binds to this computer only.
-If PowerShell blocks a local script, run it with a process-scoped policy:
-`powershell -ExecutionPolicy Bypass -File .\setup.ps1`.
+Open **http://127.0.0.1:8501**. The server binds to this computer only. Windows uses
+ONNX Runtime DirectML for GPU acceleration, with CPU fallback. **Automatic** processing
+selects an available execution provider; **CPU only** is also available in settings.
+If PowerShell blocks setup, use `powershell -ExecutionPolicy Bypass -File .\setup.ps1`.
 
 On Linux/macOS:
 
@@ -28,128 +26,145 @@ On Linux/macOS:
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -c requirements.lock.txt -e .
-python -m streamlit run app.py
+python -m traftrac.server
 ```
 
-The lock file records the tested Python 3.12 environment. To resolve newer compatible
-dependencies instead, omit `-c requirements.lock.txt`. Supervision and Trackers remain pinned
-because the current API uses `trackers.ByteTrackTracker`, rather than the removed `sv.ByteTrack`.
+These platforms install the CPU runtime. `traftrac-serve --port 8502` selects another
+local port. Restart the server after editing Python modules. The original Streamlit
+interface remains in `app.py` for reference; install `.[legacy]` to run it separately.
 
-## Try the prototype
+## Count a recording
 
-1. Choose **Test sample** and download a CAVIAR doorway recording, upload your own clip,
-   or enter a local video path. The default sample shows people entering/leaving a store.
-2. Enter a session name and the number already inside when the recording starts.
-   For the short crossing-paths sample, use **1** as an illustrative baseline for the
-   participant who exits first; this is not a census of everyone in the store.
-3. Move **Point A** and **Point B** by clicking the preview. Put the line across the actual
-   entrance and check that the **IN** arrow points into the room. Sample clips have a preset line.
-4. Click **Analyze recording**. The first run downloads the selected YOLOX model from its
-   official release. Later inference runs locally and does not need the internet.
-5. Inspect the occupancy chart, change the flow interval, or move the time slider to read
-   the count at a specific point. Download the standalone HTML report, timeline CSV,
-   crossing-event CSV, or JSON summary. Reopen previous work under **Saved sessions**.
+1. Choose a video, open a local file path, or select **Try the group clip**.
+   **Four arrive, two leave** shows two couples entering a shop and one leaving at 25 fps.
+   The station clip has several groups and a 30 fps source. Credits stay beside the player.
+2. Name the count and enter how many people are already inside.
+3. Select **Place the line**, then drag its endpoints across the entrance. The **IN**
+   arrow should point into the room; **Reverse direction** swaps it. Sample presets are editable.
+4. Select **Start counting**. The detector warms up before the recording begins.
+   Pause with the video's controls; **Finish count** saves the processed portion.
+   Reaching the end saves automatically. Seeking during a count stops it to avoid counting a
+   section twice. A new count starts the recording from the beginning.
+5. Replay a saved count with its tracking overlay, inspect the timeline, or download
+   the timeline CSV and HTML report. **Past counts** reopens saved work.
 
-Model choices are `yolox_s` (default, more accurate) and `yolox_tiny` (faster on CPUs).
-The optional annotated H.264 review video helps compare counted crossings with the footage.
+## Use a USB webcam
 
-## What the numbers mean
+1. Connect the webcam to the computer running Traftrac. Open the app at localhost.
+2. Select **USB camera → Open camera**, and allow the browser's camera permission.
+   Audio is never requested. If several cameras are available, select the desired camera
+   and open it again.
+3. Place the entrance line, set the starting count, then select **Start counting**.
+   The native camera preview stays visible while tracking runs alongside it.
+4. Select **Finish count** to save the events and timeline. **Close camera** releases it.
+   A disconnected camera stops the count and keeps the recorded crossings.
+
+The camera requests 1280 × 720 at 30 fps; actual capture depends on the device and browser.
+Camera frames are processed on this computer. Raw webcam video is not recorded. Tracking
+coordinates, crossings, and reports are saved. Keep this tab visible: background-tab
+throttling and sleep can interrupt capture. Unattended service operation is future work.
+
+## Smooth playback and real-time tracking
+
+The previous Streamlit preview refreshed about twice per second. The current interface
+uses a native HTML video player and a canvas overlay. Display no longer waits for inference.
+The status beside the video distinguishes measured display FPS from tracking updates.
+
+Only one captured JPEG can be awaiting inference at a time. A slow detector therefore
+reduces tracking frequency instead of building a queue of old frames. Files use video
+presentation time; cameras use a monotonic clock. Live boxes use short motion prediction
+and expire when stale. Saved playback interpolates between observed boxes. These display
+changes do not add detections or crossing events.
+
+The default fast model is YOLOX-Tiny; **Detailed** selects YOLOX-S. The low-resolution
+four-person sample selects Detailed because overlapping people are harder to detect.
+Tracking targets up to 15 updates per second by default, adjustable from 3–30. The actual
+rate depends on the model, GPU/CPU, JPEG capture, and browser. Faster crossings can be missed
+at low tracking rates, even if video display is smooth.
+
+Compatible MP4/WebM recordings play directly. Other codecs receive a cached H.264 preview;
+sources above 1920 pixels on their longest edge receive a smaller preview. Conversion retains
+every source frame at its original average rate, without generating additional frames.
+Variable-frame-rate conversion is not yet timestamp-preserving; use an H.264 source directly
+when exact variable timing matters. Audio is omitted from converted previews.
+
+Local validation on an RTX A4000 (December 1, 2026): the four-person clip, sampled at
+12.5 fps with YOLOX-S, processed at 20.2 updates/second offline and recorded 4 entries / 2 exits.
+This is a calibrated smoke test, not church-attendance accuracy evidence. See
+[test footage and review notes](docs/TEST_FOOTAGE.md).
+
+## What the count means
 
 ```text
-estimated_inside(t) = starting_headcount + cumulative_inflow(t) - cumulative_outflow(t)
+estimated_inside(t) = starting_headcount + inflow(t) - outflow(t)
 ```
 
-Inflow and outflow are entrance-crossing events, including return visits. The building count
-continues after people move out of the camera view. It is separate from the number currently
-visible in a frame and from a unique-attendee count.
+These are crossing events, including return visits. Occupancy continues after a person
+leaves the camera view. It is separate from the number visible in the image and from unique
+attendance. Temporary tracking IDs do not identify attendees.
 
-Crossings use each tracked box's bottom-center point, configurable endpoints, and consecutive
-observations on the new side of the line. A small stability buffer around the foot point
-prevents near-line box jitter from immediately changing sides. The same track can enter,
-leave, and re-enter.
-Short missing detections retain crossing state to match the tracker's lost-track buffer.
-Recorded timestamps are used instead of inference wall time, including when processing is slow.
+Each tracked box's bottom-center point must move across the finite line, clear a small
+stability buffer, and remain on the new side for consecutive observations. Tracks retain
+state across short gaps. A person can enter, leave, and return. Negative estimates are
+kept and flagged, so an incorrect starting count or missed crossing remains visible.
+Every run creates a separate session.
 
-Negative estimates are retained and flagged. They can indicate an incorrect baseline,
-reversed direction, a missed crossing, or an uncovered entrance. A count starts from a new
-baseline for every analysis; rerunning a clip creates a separate session and cannot double
-the totals of an existing one.
+## Storage
 
-## Command line
+Files default to the actual Windows **Documents/Codex/traftrac** folder, resolved through
+Known Folders. Set `TRAFTRAC_DATA_DIR` to change it.
+
+- `traftrac.db`: sessions, calibration, timestamped crossings.
+- `models/`: official ONNX weights, verified with pinned SHA-256 checksums.
+- `samples/`, `uploads/`, `media/`: input recordings, source references, cached previews.
+- `sessions/<id>/`: tracking coordinates, source metadata, CSV/JSON/HTML exports.
+
+The app does not upload video for inference, recognize faces, retain appearance embeddings,
+or identify people. Local uploads and tracking data remain until removed manually. Source
+videos, model weights, counts, and reports stay out of Git. A session whose original file
+has moved can retain its counts even when video replay is unavailable.
+
+## Offline command line
+
+The CLI still processes recorded files sequentially, with optional annotated video export:
 
 ```powershell
-# Download three small, attributed doorway test clips locally.
 .venv\Scripts\python.exe scripts\fetch_samples.py
-
-# Coordinates are fractions of width/height: AX AY BX BY.
 .venv\Scripts\traftrac.exe D:\Videos\entrance.mp4 --name "Sunday 9 AM" `
   --line 0.15 0.60 0.85 0.60 --initial-inside 0 --save-review
-
-# Optional real recording start; without this, the report uses elapsed video time only.
-.venv\Scripts\traftrac.exe D:\Videos\entrance.mp4 `
-  --recorded-at "2026-12-01T09:00:00-06:00"
 ```
 
-Use `--reverse` to swap IN/OUT, `--model yolox_tiny` for a faster detector, and
-`--max-seconds 15` for a limited smoke test. Limited and interrupted sessions are labeled
-explicitly. `traftrac --help` lists all options. USB camera indices are not accepted in this version.
+Coordinates are fractions of width/height. Use `--reverse`, `--model yolox_tiny`,
+`--max-seconds 15`, or `--recorded-at "2026-12-01T09:00:00-06:00"` as needed.
+`traftrac --help` lists options. USB capture uses the browser interface.
 
-## Storage and privacy
-
-By default, files live in the user's actual **Documents/Codex/traftrac** folder
-(resolved through Windows Known Folders). Set `TRAFTRAC_DATA_DIR` to override it, or use
-the CLI's `--data-dir` option.
-
-- `traftrac.db`: SQLite sessions, calibration, video fingerprint, and timestamped crossings.
-- `models/`: downloaded ONNX weights, checked against pinned SHA-256 hashes.
-- `samples/` and `uploads/`: locally downloaded or uploaded input recordings.
-- `sessions/<id>/`: CSV/JSON/HTML reports and, only when requested, `review.mp4`.
-
-The app does not upload video for inference, identify people, recognize faces, or retain
-appearance embeddings. Track IDs are temporary numbers for the current analysis.
-Uploaded input recordings remain in local storage; delete them manually when no longer needed.
-Source clips, model weights, counts, and generated reports are excluded from Git.
-
-## Testing and current limits
+## Check the build
 
 ```powershell
 .\setup.ps1 -Dev
-.venv\Scripts\python.exe -m pytest
+.venv\Scripts\python.exe -m pytest -q
 .venv\Scripts\ruff.exe check .
 .venv\Scripts\ruff.exe format --check .
+node --test tests/frontend.test.cjs
 ```
 
-Tests exercise the real Supervision/Trackers integration with deterministic trajectories,
-including re-entry, line endpoints, jitter, occlusions, opposite directions, persistent
-sessions, video timing, CSV/HTML export, and H.264 review encoding. They do not download weights.
-See [test footage](docs/TEST_FOOTAGE.md) for real clips and the manual review procedure.
+Node 22 is only needed for the page-controller regression tests, not to run the app.
+Tests cover crossing direction, re-entry, line endpoints, jitter, occlusions, storage,
+video timing, exports, the live WebSocket protocol, invalid clocks/frames, bounded capture,
+and finishing while JPEG encoding is pending. CI runs on Windows and Linux.
 
-This is a prototype, with no claimed church-attendance accuracy yet. Camera placement,
-lighting, overlapping people, children, bags, and low frame rates can change the results.
-The initial target is one fixed camera covering the only entrance. Check counts against a
-manual tally before using them operationally. There is no automatic drift correction or
-live webcam capture yet. Processing runs synchronously; the Streamlit Stop control can interrupt
-it, and saved events remain available in the interrupted session.
+This prototype still needs validation at the church, a physical USB-camera soak test,
+and recovery testing on the intended computer. The current development computer had no
+connected camera during implementation. See the prioritized
+[production-readiness work](docs/PRODUCTION_READINESS.md).
 
-## Architecture and next phase
+## Licenses and design
 
-```text
-Recording -> OpenCV frame reader -> YOLOX ONNX person detections
-          -> Trackers ByteTrack -> Supervision LineZone
-          -> SQLite crossing events -> occupancy timeline / Streamlit / exports
-```
+Traftrac is MIT; Supervision is MIT; Trackers and YOLOX are Apache-2.0. Test recordings
+have their own licenses. See [third-party notices](THIRD_PARTY_NOTICES.md).
 
-`src/traftrac/` separates detection, tracking/counting, capture, storage, and reports.
-The next USB-webcam increment will add a capture source with a monotonic live clock,
-bounded frame buffering, disconnect handling, and explicit service start/stop/reset controls.
-This keeps recorded-video regression tests available while the live capture path develops.
-
-The default detector ran slower than real time in local CPU testing. The webcam phase needs
-its own performance check on the intended computer. After editing backend modules during
-development, stop and restart Streamlit; rerunning a page can retain old imported classes.
-
-## Licenses
-
-Traftrac code is MIT. Supervision is MIT; Trackers and YOLOX are Apache-2.0.
-The CAVIAR clips are separately attributed CC BY-SA material and are downloaded on demand,
-not included in this repository. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The interface uses the Garden site's forest, cream, sage, and clay colors, system fonts,
+short eased transitions, and reduced-motion support. Copy edits use
+[StoryScope](https://arxiv.org/html/2604.03136v6) as the requested editorial reference:
+concrete instructions and supported outcomes. Applying a fiction study to interface copy
+is an editorial choice, not an AI-detection claim.

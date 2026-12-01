@@ -1,5 +1,39 @@
 # Doorway test footage
 
+## Current player samples
+
+**Four arrive, two leave** is the main bidirectional test: two couples enter the shop,
+then one couple leaves. The original
+[TwoEnterShop3front.mpg](https://homepages.inf.ed.ac.uk/rbf/CAVIARDATA2/TwoEnterShop3front/TwoEnterShop3front.mpg)
+contains 1,075 frames at 25 fps (43 seconds), 384 × 288. It is low resolution, but its
+native playback retains all 25 frames per second. A cached H.264 conversion makes it
+browser-compatible; it is not a two-frame-per-second image preview.
+
+With YOLOX-S, the preset below, and every second source frame (12.5 tracking updates
+per video second), a full run recorded entries at 11.76, 12.00, 17.68, and 19.20 seconds,
+and two departures at 38.08 seconds. The visible scenario and totals match: 4 in / 2 out,
+starting at zero and ending at two. Processing 538 sampled frames took 26.61 seconds
+(20.2 updates/second) on an RTX A4000 using DirectML. This offline throughput measurement
+does not include browser capture or establish held-out accuracy.
+
+**Groups at the station** comes from
+[Loveleen Cherub / Pexels](https://www.pexels.com/video/a-group-of-people-walking-into-a-building-27831075/),
+under the [Pexels License](https://www.pexels.com/license/). The source has 489 frames,
+3840 × 2160 at 30 fps (16.3 seconds). Several groups approach and enter a station.
+The player generates a 1920 × 1080, 30 fps preview to reduce decoding and capture cost.
+No frames are invented or intentionally dropped during conversion.
+
+This station shot has stairs and camera movement. It is a harder visual stress test,
+mostly of arrivals; it is not a validated bidirectional reference. An initial browser
+run with Tiny counted 6 in / 1 out, including a false departure near the stairs.
+Use the fixed-camera four-person clip to check directions and occupancy before using
+the station clip to explore model limits.
+
+The sample picker also retains **A couple arrives and leaves** for the longer paired
+entry/exit regression. Sample downloads are SHA-256 checked and stay outside Git.
+
+## Original research clips
+
 The initial test recordings come directly from the
 [CAVIAR Test Case Scenarios dataset](https://homepages.inf.ed.ac.uk/rbf/CAVIARDATA1/).
 These are staged, fixed-camera shopping-center scenes in Lisbon. The dataset describes
