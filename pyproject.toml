@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "traftrac"
+version = "0.1.0"
+description = "Local entrance flow and occupancy timelines from recorded video"
+requires-python = ">=3.11"
+dependencies = [
+  "supervision==0.32.3",
+  "trackers==2.7.1",
+  "onnxruntime>=1.20,<2",
+  "opencv-python>=4.10,<6",
+  "numpy>=1.26,<3",
+  "av>=14.2,<20",
+  "streamlit>=1.45,<2",
+  "streamlit-image-coordinates==0.4.1",
+  "plotly>=6,<8",
+  "pandas>=2.2,<4",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8,<10", "ruff>=0.11,<1"]
+
+[project.scripts]
+traftrac = "traftrac.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
