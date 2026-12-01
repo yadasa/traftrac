@@ -73,6 +73,15 @@ def test_single_frame_jitter_does_not_count():
     assert not run_positions([54, 54, 54, 49, 54, 54, 49, 54, 54])
 
 
+def test_small_jitter_can_last_several_frames_without_creating_crossings():
+    assert not run_positions([55, 55, 55] + [49.5] * 8 + [55] * 4)
+
+
+def test_person_paused_on_line_keeps_state_until_crossing_is_complete():
+    events = run_positions([70, 66, 62, 58, 54] + [50] * 40 + [46, 44, 42, 40])
+    assert [e.direction for e in events] == ["in"]
+
+
 def test_short_occlusion_across_line_keeps_crossing_state():
     events = run_positions([70, 69, 66, 62, 58, 54, None, 47, 44, 40, 36])
     assert [e.direction for e in events] == ["in"]

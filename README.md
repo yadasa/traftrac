@@ -64,7 +64,9 @@ continues after people move out of the camera view. It is separate from the numb
 visible in a frame and from a unique-attendee count.
 
 Crossings use each tracked box's bottom-center point, configurable endpoints, and consecutive
-observations on the new side of the line. The same track can enter, leave, and re-enter.
+observations on the new side of the line. A small stability buffer around the foot point
+prevents near-line box jitter from immediately changing sides. The same track can enter,
+leave, and re-enter.
 Short missing detections retain crossing state to match the tracker's lost-track buffer.
 Recorded timestamps are used instead of inference wall time, including when processing is slow.
 

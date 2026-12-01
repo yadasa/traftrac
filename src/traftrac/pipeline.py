@@ -128,7 +128,11 @@ def process_video(
                 if frame_index == 0:
                     raise ValueError("The recording contains no readable frames.")
                 break
-            current = frame_seconds(capture, frame_index, info.fps, seconds)
+            current = (
+                frame_index / info.fps
+                if info.use_frame_clock
+                else frame_seconds(capture, frame_index, info.fps, seconds)
+            )
             if max_seconds is not None and current >= max_seconds:
                 status = "limited"
                 break
@@ -150,6 +154,9 @@ def process_video(
         duration = seconds + 1 / info.fps
         if status == "limited":
             duration = min(duration, max_seconds)
+        if writer is not None:
+            completed_writer, writer = writer, None
+            completed_writer.close()
         store.finish(session_id, duration, status)
     except BaseException as exc:
         store.finish(session_id, seconds, "interrupted", str(exc) or type(exc).__name__)

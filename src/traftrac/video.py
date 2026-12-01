@@ -14,6 +14,7 @@ class VideoInfo:
     height: int
     fps: float
     frames: int
+    use_frame_clock: bool = False
 
     @property
     def duration(self) -> float:
@@ -46,7 +47,9 @@ def _inspect_video(filename: str, _size: int, _mtime: int) -> VideoInfo:
             frames = 0
             while capture.grab():
                 frames += 1
-        return VideoInfo(width, height, fps, max(0, frames))
+        return VideoInfo(
+            width, height, fps, max(0, frames), path.suffix.lower() in {".mpg", ".mpeg"}
+        )
     finally:
         capture.release()
 

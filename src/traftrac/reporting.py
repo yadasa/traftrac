@@ -5,6 +5,7 @@ import json
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
@@ -90,11 +91,12 @@ def timeline_figure(session: dict, events: list[dict], bucket_seconds: int = 60)
         data["bucket"] = (data.seconds // bucket_seconds).astype(int) * bucket_seconds
         for direction, label, color in (("in", "Inflow", "#22b8a8"), ("out", "Outflow", "#f4a261")):
             counts = data[data.direction == direction].groupby("bucket").size()
+            widths = np.minimum(bucket_seconds, session["duration_seconds"] - counts.index)
             figure.add_trace(
                 go.Bar(
-                    x=counts.index + bucket_seconds / 2,
+                    x=counts.index + widths / 2,
                     y=counts.values,
-                    width=bucket_seconds * 0.4,
+                    width=widths * 0.4,
                     name=label,
                     marker_color=color,
                     hovertemplate=label + ": %{y}<extra></extra>",
@@ -114,6 +116,7 @@ def timeline_figure(session: dict, events: list[dict], bucket_seconds: int = 60)
     figure.update_yaxes(title_text="People", rangemode="tozero", row=1, col=1)
     figure.update_yaxes(title_text="Crossings", rangemode="tozero", row=2, col=1)
     figure.update_xaxes(title_text="Seconds from recording start", row=2, col=1)
+    figure.update_xaxes(range=[0, max(0.1, session["duration_seconds"])])
     return figure
 
 

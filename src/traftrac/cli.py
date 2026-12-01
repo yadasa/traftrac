@@ -39,6 +39,12 @@ def main():
     parser.add_argument("--recorded-at", help="Optional ISO start time, including timezone offset")
     parser.add_argument("--model", choices=("yolox_s", "yolox_tiny"), default="yolox_s")
     parser.add_argument("--crossing-threshold", type=int, default=2)
+    parser.add_argument(
+        "--crossing-margin",
+        type=float,
+        default=0.015,
+        help="Foot-point buffer as a fraction of image height (default: 0.015)",
+    )
     parser.add_argument("--save-review", action="store_true", help="Save annotated H.264 MP4")
     parser.add_argument("--max-seconds", type=float, help="Analyze only the beginning of a clip")
     parser.add_argument("--data-dir", type=Path, default=data_directory())
@@ -50,6 +56,7 @@ def main():
             reverse=args.reverse,
             initial_inside=args.initial_inside,
             crossing_threshold=args.crossing_threshold,
+            crossing_margin=args.crossing_margin,
             model=args.model,
         )
         started = recording_start(args.recorded_at)

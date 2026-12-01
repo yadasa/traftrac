@@ -170,10 +170,7 @@ with left:
         value = st.text_input("Path on this computer", placeholder=r"D:\Videos\entrance.mp4")
         if value:
             source = Path(value.strip().strip('"')).expanduser()
-    st.caption(
-        "Recorded video first. A USB webcam capture mode is planned; the counting engine "
-        "already accepts frame-by-frame detections independently of the file reader."
-    )
+    st.caption("Analyze recorded video here. USB webcam capture is planned for the next version.")
 
 if source is None:
     st.info("Choose a recording to place the entrance line and start counting.")
@@ -209,6 +206,7 @@ with right:
             help="Small is the default. Tiny is faster on slower CPUs.",
         )
         threshold = st.slider("Crossing confirmation observations", 1, 6, 2)
+        margin_percent = st.slider("Line stability buffer (% of image height)", 0.0, 5.0, 1.5, 0.5)
         recorded_at = st.text_input(
             "Recording start (optional)", placeholder="2026-12-01T09:00:00-06:00"
         )
@@ -238,6 +236,7 @@ config = CountingConfig(
     reverse=reverse,
     initial_inside=int(initial),
     crossing_threshold=threshold,
+    crossing_margin=margin_percent / 100,
     model=model,
 )
 preview = draw_gate(image.copy(), config)

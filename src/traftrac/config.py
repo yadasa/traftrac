@@ -26,6 +26,7 @@ class CountingConfig:
     reverse: bool = False
     initial_inside: int = 0
     crossing_threshold: int = 2
+    crossing_margin: float = 0.015
     activation_threshold: float = 0.35
     detection_threshold: float = 0.1
     lost_seconds: float = 1.0
@@ -41,6 +42,8 @@ class CountingConfig:
             raise ValueError("Starting headcount cannot be negative.")
         if self.crossing_threshold < 1:
             raise ValueError("Crossing confirmation must be at least one observation.")
+        if not math.isfinite(self.crossing_margin) or not 0 <= self.crossing_margin <= 0.1:
+            raise ValueError("Crossing buffer must be between 0 and 10% of the image height.")
         if not 0 < self.detection_threshold <= self.activation_threshold <= 1:
             raise ValueError("Use 0 < detection threshold <= activation threshold <= 1.")
         if not math.isfinite(self.lost_seconds) or self.lost_seconds <= 0:

@@ -1,5 +1,6 @@
 import cv2
 import numpy as np
+import pytest
 from test_counting import detection
 
 from traftrac.config import CountingConfig
@@ -72,3 +73,28 @@ def test_partial_run_is_labeled_and_does_not_include_unprocessed_time(tmp_path):
         assert session["status"] == "limited"
         assert session["duration_seconds"] <= 0.4
         assert not store.events(sid)
+
+
+def test_failed_analysis_preserves_already_committed_crossings(tmp_path):
+    source = tmp_path / "input.mp4"
+    make_video(source)
+
+    class FailingDetector(TestDetector):
+        def detect(self, frame):
+            if self.index >= 22:
+                raise RuntimeError("Test detector interruption")
+            return super().detect(frame)
+
+    with Store(tmp_path / "counts.db") as store:
+        with pytest.raises(RuntimeError, match="Test detector interruption"):
+            process_video(
+                source,
+                CountingConfig(),
+                store,
+                tmp_path,
+                "Interrupted test",
+                detector=FailingDetector(),
+            )
+        session = store.sessions()[0]
+        assert session["status"] == "interrupted"
+        assert summary(session, store.events(session["id"]))["inflow"] == 1

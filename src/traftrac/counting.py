@@ -27,6 +27,7 @@ class EntranceCounter:
 
     def __init__(self, config: CountingConfig, width: int, height: int, fps: float):
         self.config = config
+        self.margin = config.crossing_margin * height
         self.tracker = ByteTrackTracker(
             frame_rate=fps,
             lost_track_buffer=max(1, round(config.lost_seconds * 30)),
@@ -37,7 +38,12 @@ class EntranceCounter:
         self.line = sv.LineZone(
             start=sv.Point(config.line_start[0] * width, config.line_start[1] * height),
             end=sv.Point(config.line_end[0] * width, config.line_end[1] * height),
-            triggering_anchors=[sv.Position.BOTTOM_CENTER],
+            triggering_anchors=[
+                sv.Position.TOP_LEFT,
+                sv.Position.TOP_RIGHT,
+                sv.Position.BOTTOM_LEFT,
+                sv.Position.BOTTOM_RIGHT,
+            ],
             minimum_crossing_threshold=config.crossing_threshold,
             max_absent_frames=max(2, math.ceil(config.lost_seconds * fps) + 1),
         )
@@ -47,7 +53,18 @@ class EntranceCounter:
     ) -> tuple[sv.Detections, list[Crossing]]:
         tracked = self.tracker.update(detections, timestamp=seconds)
         tracked = tracked[tracked.tracker_id >= 0]
-        crossed_in, crossed_out = self.line.trigger(tracked)
+        # Count a small square around the foot point. LineZone skips a square that
+        # straddles the line while retaining its track state, even during a long pause.
+        # This adds spatial hysteresis without aging a visible, near-line person out.
+        feet = tracked.get_anchors_coordinates(sv.Position.BOTTOM_CENTER)
+        boxes = np.column_stack((feet - self.margin, feet + self.margin))
+        probes = sv.Detections(
+            xyxy=boxes,
+            confidence=tracked.confidence,
+            class_id=tracked.class_id,
+            tracker_id=tracked.tracker_id,
+        )
+        crossed_in, crossed_out = self.line.trigger(probes)
         if self.config.reverse:
             crossed_in, crossed_out = crossed_out, crossed_in
         events = []
