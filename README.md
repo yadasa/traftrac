@@ -50,7 +50,9 @@ interface remains in `app.py` for reference; install `.[legacy]` to run it separ
 
 ## Use a USB webcam
 
-1. Connect the webcam to the computer running Traftrac. Open the app at localhost.
+1. Connect the webcam to the computer running Traftrac. Open the app at localhost in
+   Chrome or Edge. If an embedded browser does not show the camera permission prompt,
+   open the same local address directly in Chrome or Edge.
 2. Select **USB camera → Open camera**, and allow the browser's camera permission.
    Audio is never requested. If several cameras are available, select the desired camera
    and open it again.

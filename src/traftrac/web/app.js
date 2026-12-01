@@ -972,6 +972,7 @@ async function loadSession(id, changeSource = true) {
     state.internalSeek = true;
     video.currentTime = 0;
     state.internalSeek = false;
+    syncReplay();
   }
   status("Saved count");
   stats();

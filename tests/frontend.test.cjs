@@ -67,7 +67,7 @@ function player() {
     }
   }
   const saved = {
-    source: { id: "media" },
+    source: { id: "media", url: "/test.mp4", info: { fps: 25 } },
     tracking: [],
     events: [],
     timeline: [{ seconds: 0, inflow: 0, outflow: 0, estimated_inside: 0 }],
@@ -242,4 +242,21 @@ test("a saved webcam count retains its duration without a replay video", async (
   h.saved.summary.duration_seconds = 123;
   await h.controller.loadSession("saved", false);
   assert.equal(h.controller.clock(), 123);
+});
+
+test("opening a saved recording shows the count at its initial playhead", async () => {
+  const h = player();
+  h.saved.summary.estimated_inside = 2;
+  h.saved.summary.inflow = 4;
+  h.saved.summary.outflow = 2;
+  h.saved.timeline.push({
+    seconds: 40,
+    inflow: 4,
+    outflow: 2,
+    estimated_inside: 2,
+  });
+  await h.controller.loadSession("saved", true);
+  assert.equal(h.controller.state.inside, 0);
+  assert.equal(h.controller.state.inflow, 0);
+  assert.equal(h.controller.state.timeline.at(-1).estimated_inside, 2);
 });
