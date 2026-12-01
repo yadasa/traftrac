@@ -1,8 +1,11 @@
+from fractions import Fraction
+
 import av
 import cv2
 import numpy as np
 from fastapi.testclient import TestClient
 
+from traftrac.media import transcode
 from traftrac.server import create_app
 
 
@@ -28,3 +31,27 @@ def test_preview_keeps_frame_rate_and_frames_and_supports_native_seeking(tmp_pat
         assert result.headers["content-type"] == "video/mp4"
         assert result.headers["content-range"].startswith("bytes 0-99/")
         assert len(result.content) == 100
+
+
+def test_mpeg_preview_preserves_duration_when_decoder_clock_uses_90000_ticks(tmp_path):
+    source, preview = tmp_path / "research.mpg", tmp_path / "preview.mp4"
+    with av.open(str(source), "w", format="mpeg") as output:
+        stream = output.add_stream("mpeg2video", rate=25)
+        stream.width, stream.height, stream.pix_fmt = 384, 288, "yuv420p"
+        for i in range(25):
+            frame = av.VideoFrame.from_ndarray(np.zeros((288, 384, 3), dtype=np.uint8), "bgr24")
+            frame.pts, frame.time_base = 90000 + i * 3600, Fraction(1, 90000)
+            for packet in stream.encode(frame):
+                output.mux(packet)
+        for packet in stream.encode():
+            output.mux(packet)
+    with av.open(str(source)) as original:
+        assert next(original.decode(video=0)).time_base == Fraction(1, 90000)
+    transcode(source, preview)
+    with av.open(str(preview)) as result:
+        stream = result.streams.video[0]
+        assert stream.average_rate == 25
+        frames = list(result.decode(video=0))
+        assert len(frames) == 25
+        assert float(stream.duration * stream.time_base) == 1
+        assert float(frames[-1].pts * frames[-1].time_base) == 0.96

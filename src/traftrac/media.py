@@ -5,6 +5,7 @@ import os
 import threading
 import uuid
 from dataclasses import asdict
+from fractions import Fraction
 from pathlib import Path
 
 import av
@@ -64,7 +65,7 @@ class MediaLibrary:
                 and max(data["info"]["width"], data["info"]["height"]) <= 1920
             ):
                 return source
-        target = self.directory / f"{media_id}.mp4"
+        target = self.directory / f"{media_id}-preview-v2.mp4"
         with self.prepare_lock:
             if not target.exists():
                 transcode(source, target)
@@ -77,15 +78,19 @@ def transcode(source: Path, target: Path):
     try:
         with av.open(str(source)) as incoming, av.open(str(temporary), "w") as output:
             original = incoming.streams.video[0]
-            stream = output.add_stream("libx264", rate=original.average_rate or 25)
+            rate = original.average_rate or Fraction(25, 1)
+            stream = output.add_stream("libx264", rate=rate)
             scale = min(1, 1920 / max(original.width, original.height))
             stream.width = int(original.width * scale) // 2 * 2
             stream.height = int(original.height * scale) // 2 * 2
             stream.pix_fmt = "yuv420p"
             stream.options = {"crf": "22", "preset": "veryfast"}
-            for frame in incoming.decode(video=0):
+            for index, frame in enumerate(incoming.decode(video=0)):
                 frame = frame.reformat(width=stream.width, height=stream.height)
-                frame.pts = None
+                # MPEG decoders use 1/90000 ticks; retaining that base with
+                # generated encoder PTS collapses the whole recording to time 0.
+                frame.pts = index
+                frame.time_base = Fraction(1, 1) / rate
                 for packet in stream.encode(frame):
                     output.mux(packet)
             for packet in stream.encode():

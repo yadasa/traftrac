@@ -703,7 +703,12 @@ async function startCount() {
   if (state.mode === "recording") {
     video.pause();
     state.internalSeek = true;
-    video.currentTime = 0;
+    if (video.currentTime > 0.01) {
+      await new Promise((resolve) => {
+        video.addEventListener("seeked", resolve, { once: true });
+        video.currentTime = 0;
+      });
+    }
   }
   const scale = Math.min(1, 960 / video.videoWidth, 720 / video.videoHeight);
   capture.width = Math.round(video.videoWidth * scale);
