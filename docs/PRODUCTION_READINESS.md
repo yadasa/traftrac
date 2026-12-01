@@ -1,7 +1,7 @@
 # Production-readiness work
 
-The current app handles one entrance, a visible browser tab, local inference, and explicit
-count start/finish. These are the next improvements, in suggested order.
+The current app supports server-side USB/network capture, multiple doors, and calibrated
+overlapping views. These are the remaining deployment steps, in suggested order.
 
 1. **Validate at the actual entrance.** Label service-length recordings by hand. Include
    groups walking together, children, wheelchairs, bags, greetings at the door, re-entry,
@@ -10,9 +10,9 @@ count start/finish. These are the next improvements, in suggested order.
 2. **Set up the camera and calibration.** Choose a stable mount and view of the whole
    threshold. Save a camera profile and line per entrance. Detect camera movement and
    blockage; make it clear when the estimate needs review.
-3. **Run unattended capture.** Move webcam capture into a supervised local worker so
-   counting continues when the browser is hidden or closed. Add reconnect backoff,
-   device identity, health signals, and explicit gaps in the timeline after outages.
+3. **Supervise capture.** Server-side readers now continue independently of the browser
+   and reconnect with backoff. Add a process watchdog, persistent device identity, a
+   Windows service, and explicit coverage gaps in the timeline after outages.
 4. **Measure the target computer.** Benchmark sustained capture FPS, inference FPS,
    event delay, memory, and CPU/GPU load over a whole service. Test CPU fallback and
    thermal throttling. Choose model and resolution against measured counting error.
@@ -26,8 +26,8 @@ count start/finish. These are the next improvements, in suggested order.
    and a choice about retaining review footage. If remote access is needed, design
    authentication, roles, and HTTPS before exposing the currently local-only server.
 8. **Expand reporting and coverage.** Add service comparisons and scheduled exports.
-   Multiple doors need synchronized event clocks, shared service baselines, and explicit
-   per-door outage handling before their counts can be combined reliably.
+   The shared baseline and per-door ledger are implemented. Add recorded coverage intervals,
+   measured camera clock synchronization, and delayed-event draining at stop.
 
 The first release decision should depend on a full-service manual comparison and a
 physical camera soak test. Smooth playback and passing unit tests do not establish

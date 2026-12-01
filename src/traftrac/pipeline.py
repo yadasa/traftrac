@@ -137,7 +137,7 @@ def process_video(
                 status = "limited"
                 break
             seconds = current
-            tracked, events = counter.update(detector.detect(frame), frame_index, seconds)
+            tracked, events = counter.update(detector.detect(frame), frame_index, seconds, frame)
             entered += sum(event.direction == "in" for event in events)
             exited += sum(event.direction == "out" for event in events)
             if events or time.monotonic() - last_commit >= 0.5:

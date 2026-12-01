@@ -1095,3 +1095,7 @@ dialog::backdrop {
     scroll-behavior: auto !important;
   }
 }
+
+.wordmark { margin-bottom: 32px; }
+.nav { display: block; text-decoration: none; text-align: left; }
+.events-heading { display: flex; justify-content: space-between; align-items: center; margin: 24px 0 12px; }

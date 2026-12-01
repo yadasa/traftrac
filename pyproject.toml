@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "traftrac"
-version = "0.2.0"
-description = "Local entrance flow and occupancy timelines from recordings and USB webcams"
+version = "0.3.0"
+description = "Local entrance flow and occupancy timelines from recordings, USB and network cameras"
 requires-python = ">=3.11"
 dependencies = [
   "supervision==0.32.3",
@@ -14,6 +14,7 @@ dependencies = [
   "onnxruntime-directml>=1.24,<2; sys_platform == 'win32'",
   "opencv-python>=4.10,<6",
   "numpy>=1.26,<3",
+  "scipy>=1.14,<2",
   "av>=14.2,<20",
   "fastapi>=0.115,<1",
   "uvicorn[standard]>=0.30,<1",

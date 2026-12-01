@@ -112,6 +112,7 @@ function player() {
     path.join(__dirname, "../src/traftrac/web/app.js"),
     "utf8",
   );
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../src/traftrac/web/motion.js"), "utf8"), context);
   vm.runInContext(
     source +
       "\nglobalThis.controller = { state, startCount, sampleFrame, finish, cameraMode, openCamera, closeCamera, clock, loadSession };",

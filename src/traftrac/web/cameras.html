@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Cameras · Traftrac</title>
+    <link rel="stylesheet" href="/static/style.css" />
+    <link rel="stylesheet" href="/static/cameras.css" />
+    <script src="/static/motion.js" defer></script>
+    <script type="module" src="/static/cameras.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <aside class="sidebar">
+      <a href="/" class="wordmark" aria-label="Traftrac home"
+        ><span class="brand-symbol">↗</span
+        ><span>traftrac<small>THE GARDEN</small></span></a
+      ><a class="nav" href="/">Video</a
+      ><a class="nav active" href="/cameras">Cameras &amp; doors</a
+      ><button class="nav" id="history">History</button>
+    </aside>
+    <main id="main">
+      <header class="page-header">
+        <h1>Cameras</h1>
+        <div class="header-actions">
+          <span class="status" id="connection">Disconnected</span
+          ><button class="button secondary" id="settings">Settings</button
+          ><button class="button primary" id="addCamera">Add camera</button>
+        </div>
+      </header>
+      <section class="metrics" aria-label="Attendance">
+        <article class="metric inside">
+          <span>Inside (estimate)</span><strong id="inside">0</strong>
+        </article>
+        <article class="metric">
+          <span>In</span><strong id="inflow">0</strong>
+        </article>
+        <article class="metric">
+          <span>Out</span><strong id="outflow">0</strong>
+        </article>
+      </section>
+      <div class="notice" id="notice" role="status" hidden></div>
+      <section class="site-toolbar">
+        <label class="field"
+          >Name<input
+            id="countName"
+            value="Sunday gathering"
+            maxlength="150" /></label
+        ><label class="field compact"
+          >Starting count<input
+            type="number"
+            id="baseline"
+            min="0"
+            step="1"
+            value="0"
+        /></label>
+        <div class="toolbar-buttons">
+          <button class="button secondary" id="connect">Connect cameras</button
+          ><button class="button secondary" id="disconnect" hidden>
+            Disconnect</button
+          ><button class="button primary" id="start" disabled>
+            Start count</button
+          ><button class="button secondary" id="stop" hidden>Stop count</button>
+        </div>
+      </section>
+      <div id="cameras" class="camera-grid"></div>
+      <div class="empty-cameras" id="emptyCameras" hidden>
+        No cameras configured.
+      </div>
+      <section>
+        <div class="section-heading">
+          <h2>Doors</h2>
+          <button class="text-button" id="addDoor">Add door</button>
+        </div>
+        <div id="doors" class="door-grid"></div>
+      </section>
+      <section class="timeline-card">
+        <div class="card-heading">
+          <h2>Occupancy</h2>
+          <span id="elapsed">00:00</span>
+        </div>
+        <svg
+          id="timeline"
+          viewBox="0 0 1000 200"
+          role="img"
+          aria-label="Combined occupancy over time"
+        ></svg>
+        <div id="exports" class="report-links" hidden>
+          <a id="report" target="_blank" rel="noopener">Report ↗</a
+          ><a id="csv" download>Crossings CSV</a>
+        </div>
+      </section>
+      <section class="timeline-card">
+        <div class="card-heading">
+          <h2>Crossings</h2>
+          <span id="eventCount">0</span>
+        </div>
+        <ol id="events" class="site-events">
+          <li>No crossings</li>
+        </ol>
+      </section>
+    </main>
+    <dialog id="cameraDialog">
+      <form id="cameraForm">
+        <div class="dialog-heading">
+          <h2 id="cameraHeading">Add camera</h2>
+          <button
+            class="icon-button"
+            type="button"
+            data-close="cameraDialog"
+            aria-label="Close camera settings"
+          >
+            ×
+          </button>
+        </div>
+        <label class="field"
+          >Name<input id="cameraName" required maxlength="100" /></label
+        ><label class="field"
+          >Door<select id="cameraDoor" required></select></label
+        ><label class="field"
+          >Source<select id="cameraKind">
+            <option value="usb">USB camera</option>
+            <option value="network">RTSP / HTTP stream</option>
+            <option value="recording">Recording</option>
+          </select></label
+        >
+        <div id="usbFields">
+          <label class="field"
+            >USB device index<input
+              type="number"
+              id="usbDevice"
+              value="0"
+              min="0"
+              max="16"
+          /></label>
+        </div>
+        <div id="networkFields" hidden>
+          <label class="field"
+            >Stream URL<input
+              id="streamUrl"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="rtsp://192.168.1.50:554/stream"
+          /></label>
+          <div class="form-row">
+            <label class="field"
+              >Username<input id="cameraUser" autocomplete="off" /></label
+            ><label class="field"
+              >Password<input
+                id="cameraPassword"
+                type="password"
+                autocomplete="new-password"
+            /></label>
+          </div>
+        </div>
+        <div id="recordingFields" hidden>
+          <label class="field"
+            >File path<input
+              id="recordingPath"
+              placeholder="D:\Videos\entrance.mp4" /></label
+          ><button class="button secondary" type="button" id="testVideo">
+            Use group test video
+          </button>
+          <p id="recordingName" class="muted"></p>
+        </div>
+        <label class="field"
+          >Stream delay (ms)<input
+            type="number"
+            id="cameraDelay"
+            value="0"
+            min="0"
+            max="5000" /></label
+        ><label class="check"
+          ><input type="checkbox" id="cameraEnabled" checked />Enabled</label
+        >
+        <div class="dialog-actions">
+          <button
+            type="button"
+            class="text-button danger"
+            id="removeCamera"
+            hidden
+          >
+            Remove camera</button
+          ><button class="button primary" type="submit">Save camera</button>
+        </div>
+        <p id="cameraError" class="form-error" role="alert" hidden></p>
+      </form>
+    </dialog>
+    <dialog id="doorDialog">
+      <form id="doorForm">
+        <div class="dialog-heading">
+          <h2 id="doorHeading">Add door</h2>
+          <button
+            class="icon-button"
+            type="button"
+            data-close="doorDialog"
+            aria-label="Close door settings"
+          >
+            ×
+          </button>
+        </div>
+        <label class="field"
+          >Name<input id="doorName" required maxlength="100" /></label
+        ><label class="field"
+          >Counting<select id="doorMode">
+            <option value="primary">One counting view</option>
+            <option value="fused">Combined views</option>
+          </select></label
+        ><label class="field" id="primaryField"
+          >Counting camera<select id="doorPrimary"></select
+        ></label>
+        <div id="floorFields" hidden>
+          <div class="form-row">
+            <label class="field"
+              >Floor width (m)<input
+                id="floorWidth"
+                type="number"
+                value="3"
+                min="0.2"
+                max="50"
+                step="0.1" /></label
+            ><label class="field"
+              >Floor depth (m)<input
+                id="floorDepth"
+                type="number"
+                value="3"
+                min="0.2"
+                max="50"
+                step="0.1"
+            /></label>
+          </div>
+          <p class="muted">Map the same four floor corners in every camera.</p>
+          <canvas
+            id="floorLine"
+            class="floor-editor"
+            width="600"
+            height="330"
+            aria-label="Shared floor counting line"
+          ></canvas
+          ><button class="text-button" id="reverseFloor" type="button">
+            Reverse direction
+          </button>
+          <div class="form-row">
+            <label class="field"
+              >Match radius (m)<input
+                id="mergeDistance"
+                type="number"
+                min="0.05"
+                max="2"
+                step="0.05"
+                value="0.45" /></label
+            ><label class="field"
+              >Max view skew (ms)<input
+                id="viewSkew"
+                type="number"
+                min="20"
+                max="1000"
+                step="10"
+                value="200"
+            /></label>
+          </div>
+        </div>
+        <div class="dialog-actions">
+          <button
+            class="text-button danger"
+            id="removeDoor"
+            type="button"
+            hidden
+          >
+            Remove door</button
+          ><button class="button primary" type="submit">Save door</button>
+        </div>
+        <p id="doorError" class="form-error" role="alert" hidden></p>
+      </form>
+    </dialog>
+    <dialog id="calibrationDialog" class="calibration-dialog">
+      <div class="dialog-heading">
+        <h2 id="calibrationTitle">Calibration</h2>
+        <button
+          class="icon-button"
+          data-close="calibrationDialog"
+          aria-label="Close calibration"
+        >
+          ×
+        </button>
+      </div>
+      <div class="source-tabs" role="tablist" aria-label="Calibration tool">
+        <button id="calLine" role="tab" aria-selected="true">Door line</button
+        ><button id="calFloor" role="tab" aria-selected="false">
+          Floor map</button
+        ><button id="calCrop" role="tab" aria-selected="false">
+          Detection area
+        </button>
+      </div>
+      <p id="calibrationHint" class="muted">
+        Drag endpoints. The arrow points inside.
+      </p>
+      <div class="calibration-stage">
+        <img id="calibrationImage" alt="Camera calibration frame" /><canvas
+          id="calibrationCanvas"
+          aria-label="Calibration points"
+        ></canvas>
+      </div>
+      <div class="calibration-reference" id="floorReference" hidden>
+        <svg viewBox="0 0 160 90" aria-label="Floor corner order">
+          <path d="M20 15H140V75H20Z" fill="#d9e2d3" stroke="#176740" />
+          <g fill="#17221b" font-size="13">
+            <text x="22" y="30">1</text>
+            <text x="125" y="30">2</text>
+            <text x="125" y="68">3</text>
+            <text x="22" y="68">4</text>
+          </g>
+        </svg>
+      </div>
+      <div class="dialog-actions">
+        <button class="text-button" id="resetCalibration">Reset</button
+        ><button class="text-button" id="reverseCalibration">
+          Reverse direction</button
+        ><button class="button primary" id="saveCalibration">Save</button>
+      </div>
+      <p id="calibrationError" class="form-error" role="alert" hidden></p>
+    </dialog>
+    <dialog id="siteSettings">
+      <form id="siteSettingsForm">
+        <div class="dialog-heading">
+          <h2>Settings</h2>
+          <button
+            class="icon-button"
+            type="button"
+            data-close="siteSettings"
+            aria-label="Close settings"
+          >
+            ×
+          </button>
+        </div>
+        <label class="field"
+          >Model<select id="siteModel">
+            <option value="yolox_s">Standard (YOLOX-S)</option>
+            <option value="yolox_tiny">Fast (YOLOX-Tiny)</option>
+          </select></label
+        ><label class="field"
+          >Tracking FPS per camera<input
+            id="siteFps"
+            type="number"
+            min="1"
+            max="30"
+            value="15" /></label
+        ><label class="field"
+          >Device<select id="siteDevice">
+            <option value="auto">Automatic</option>
+            <option value="cpu">CPU</option>
+          </select></label
+        >
+        <div class="dialog-actions">
+          <button class="button primary">Save</button>
+        </div>
+        <p id="settingsError" class="form-error" role="alert" hidden></p>
+      </form>
+    </dialog>
+    <dialog id="historyDialog">
+      <div class="dialog-heading">
+        <h2>History</h2>
+        <button
+          class="icon-button"
+          data-close="historyDialog"
+          aria-label="Close history"
+        >
+          ×
+        </button>
+      </div>
+      <div id="historyList" class="history-list"></div>
+    </dialog>
+  </body>
+</html>

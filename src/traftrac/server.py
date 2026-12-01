@@ -6,6 +6,7 @@ import asyncio
 import json
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -35,7 +36,14 @@ def create_app(root: Path | None = None, detector_factory=None):
     root = root or data_directory()
     root.mkdir(parents=True, exist_ok=True)
     media = MediaLibrary(root)
-    app = FastAPI(title="Traftrac", docs_url=None, redoc_url=None)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        yield
+        if hasattr(app.state, "cameras") and app.state.cameras.running:
+            await asyncio.to_thread(app.state.cameras.stop)
+
+    app = FastAPI(title="Traftrac", docs_url=None, redoc_url=None, lifespan=lifespan)
     app.state.root = root
     app.state.media = media
     active = asyncio.Lock()
@@ -59,7 +67,7 @@ def create_app(root: Path | None = None, detector_factory=None):
     def info():
         from traftrac.samples import modern_samples
 
-        return {"samples": modern_samples(), "version": "0.2.0"}
+        return {"samples": modern_samples(), "version": "0.3.0"}
 
     @app.post("/api/media/local")
     def local_file(payload: dict):
@@ -173,9 +181,9 @@ def create_app(root: Path | None = None, detector_factory=None):
             await socket.close(code=1008)
             return
         await socket.accept()
-        if active.locked():
+        if active.locked() or app.state.cameras.running:
             await socket.send_json(
-                {"type": "error", "message": "Another count is running. Finish it first."}
+                {"type": "error", "message": "Stop the other camera or count first."}
             )
             await socket.close()
             return
@@ -293,7 +301,7 @@ def create_app(root: Path | None = None, detector_factory=None):
                 await socket.send_json(
                     {"type": "error", "message": str(exc) or "The connection timed out."}
                 )
-            except RuntimeError:
+            except (RuntimeError, WebSocketDisconnect):
                 pass
         finally:
             if tracking_file:
@@ -306,9 +314,12 @@ def create_app(root: Path | None = None, detector_factory=None):
             active.release()
             try:
                 await socket.close()
-            except RuntimeError:
+            except (RuntimeError, WebSocketDisconnect):
                 pass
 
+    from traftrac.camera_api import install_camera_api
+
+    install_camera_api(app, root, media, active, local_origin, WEB_ROOT, detector_factory)
     app.mount("/static", StaticFiles(directory=WEB_ROOT), name="static")
     return app
 
@@ -321,7 +332,9 @@ def main():
     parser = argparse.ArgumentParser(description="Open Traftrac on this computer.")
     parser.add_argument("--port", type=int, default=8501)
     args = parser.parse_args()
-    uvicorn.run(create_app(), host="127.0.0.1", port=args.port, ws_max_size=2_100_000)
+    uvicorn.run(
+        create_app(), host="127.0.0.1", port=args.port, ws_max_size=2_100_000, access_log=False
+    )
 
 
 if __name__ == "__main__":

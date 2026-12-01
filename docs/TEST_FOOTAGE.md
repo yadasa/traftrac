@@ -132,3 +132,21 @@ University of Edinburgh. [Project](https://homepages.inf.ed.ac.uk/rbf/CAVIAR/),
 The dataset page states Creative Commons BY-SA usability and requests this acknowledgment
 when publishing results. Its material is separate from Traftrac's MIT application license.
 Any published derivative video should carry the source attribution and applicable BY-SA terms.
+
+## Overlapping-view regression
+
+Two paced copies of `TwoEnterShop3front.mpg` ran simultaneously through the camera
+manager with identical image-to-floor maps. The completed test recorded 4 entries,
+2 exits, and an ending estimate of 2, rather than double totals. Both previews ran
+at 25 fps; tracking was approximately 11–13 updates per second per view on the local
+RTX A4000. This validates deduplication for a duplicate-view test, not physical
+multi-angle calibration. Synthetic tests separately exercise distinct projections,
+one-view occlusion, close followers, stale observations, and stream-delay alignment.
+
+A later run with a separate webcam inference process competing for resources fell
+below the useful tracking rate and missed crossings. The dashboard now warns when
+tracking falls below 5 fps during a count. Size an installation against measured
+per-view processing rates and manual counts, as well as preview playback quality.
+The isolated repeat on the final fusion implementation again produced 4 entries,
+2 exits, and an ending estimate of 2, at approximately 9 tracking updates per second
+per view. Test-session reference: `afec87b0f1fc4762b8c705bde69fc5a6`.

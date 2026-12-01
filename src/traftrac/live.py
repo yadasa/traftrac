@@ -67,7 +67,9 @@ class LiveCount:
         if seconds <= self.last_seconds or frame_index <= self.last_frame:
             raise ValueError("Playback moved backwards. Finish this count and start a new one.")
         before = time.perf_counter()
-        tracked, events = self.counter.update(self.detector.detect(frame), frame_index, seconds)
+        tracked, events = self.counter.update(
+            self.detector.detect(frame), frame_index, seconds, frame
+        )
         elapsed = time.perf_counter() - before
         self.rate = 1 / max(0.001, elapsed)
         self.entered += sum(e.direction == "in" for e in events)

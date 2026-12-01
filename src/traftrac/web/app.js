@@ -1,3 +1,4 @@
+const motion = new TrackSmoother();
 const $ = (id) => document.getElementById(id);
 const video = $("video"),
   canvas = $("overlay"),
@@ -53,7 +54,7 @@ const state = {
 async function api(url, options = {}) {
   const response = await fetch(url, options);
   if (!response.ok) {
-    let message = "That didn’t work. Please try again.";
+    let message = "Request failed.";
     try {
       const data = await response.json();
       message = data.detail || message;
@@ -257,28 +258,7 @@ function boxesAt(seconds) {
         : person;
     });
   }
-  const last = state.latest,
-    before = state.previous;
-  if (!last || seconds - last.seconds > 0.8 || seconds < last.seconds - 0.05)
-    return [];
-  return last.boxes.map((person) => {
-    const old = before?.boxes.find((p) => p.id === person.id),
-      delta = last.seconds - (before?.seconds ?? last.seconds);
-    if (
-      !old ||
-      delta <= 0 ||
-      delta > 0.6 ||
-      Math.abs(person.box[0] - old.box[0]) > 0.2
-    )
-      return person;
-    const ahead = Math.min(0.12, Math.max(0, seconds - last.seconds)) / delta;
-    return {
-      ...person,
-      box: person.box.map((v, i) =>
-        Math.max(0, Math.min(1, v + (v - old.box[i]) * ahead)),
-      ),
-    };
-  });
+  return motion.at(seconds);
 }
 function drawOverlay() {
   const dpr = devicePixelRatio || 1,
@@ -298,6 +278,7 @@ function drawOverlay() {
   gate(rect);
   if (!$("showBoxes").checked || state.editing) return;
   for (const person of boxesAt(clock())) {
+    ctx.globalAlpha = person.alpha ?? 1;
     const [x1, y1, x2, y2] = person.box,
       x = rect.x + x1 * rect.w,
       y = rect.y + y1 * rect.h,
@@ -336,6 +317,7 @@ function drawOverlay() {
     ctx.fillStyle = "#dceab8";
     ctx.fill();
   }
+  ctx.globalAlpha = 1;
 }
 function renderEvents(events = state.events) {
   $("events").replaceChildren();
@@ -343,7 +325,7 @@ function renderEvents(events = state.events) {
   if (!events.length) {
     const li = document.createElement("li");
     li.className = "quiet";
-    li.textContent = "People crossing the line will appear here.";
+    li.textContent = "No crossings";
     $("events").append(li);
     return;
   }
@@ -354,7 +336,7 @@ function renderEvents(events = state.events) {
     arrow.className = "event-arrow";
     arrow.textContent = event.direction === "in" ? "↓" : "↑";
     const label = document.createElement("span");
-    label.textContent = event.direction === "in" ? "Came in" : "Headed out";
+    label.textContent = event.direction === "in" ? "In" : "Out";
     const t = document.createElement("time");
     t.textContent = timeLabel(event.seconds);
     li.append(arrow, label, t);
@@ -442,6 +424,7 @@ function drawTimeline() {
   $("elapsed").textContent = timeLabel(clock());
 }
 function resetCount() {
+  motion.clear();
   state.savedLive = false;
   state.lastSent = -1;
   state.initial = Math.max(0, Number($("initialInside").value) || 0);
@@ -504,8 +487,8 @@ async function useMedia(media, resetLine = true) {
     resetCount();
   }
   $("runNote").textContent = "Place the line across the entrance, then start.";
-  notice(attr.note || "");
-  status("Ready when you are");
+  notice();
+  status("Ready");
   buttons();
 }
 async function cameraMode() {
@@ -528,7 +511,7 @@ async function cameraMode() {
   state.frameTimes = [];
   state.startClock = performance.now();
   resetCount();
-  status("Ready when you are");
+  status("Ready");
   notice();
   $("runNote").textContent =
     "Open the camera, then place the line across the entrance.";
@@ -550,7 +533,7 @@ async function openCamera() {
   state.cameraOpening = true;
   buttons();
   status("Opening camera");
-  notice("If your browser asks, allow camera access to see the entrance.");
+  notice("Allow camera access in your browser.");
   try {
     if (!navigator.mediaDevices?.getUserMedia)
       throw new Error("Open this page at localhost to use a camera.");
@@ -618,7 +601,7 @@ async function openCamera() {
         "The camera is busy. Close it in other apps, then try again.",
     };
     notice(messages[error.name] || error.message, true);
-    status("Camera not open");
+    status("Camera unavailable");
     buttons();
   } finally {
     if (request === state.cameraRequest) {
@@ -739,7 +722,7 @@ async function startCount() {
   state.sequence = 0;
   state.resultTimes = [];
   buttons();
-  status("Getting tracking ready");
+  status("Loading model");
   $("runNote").textContent = "The video will play when tracking is ready.";
   if (state.mode === "recording") {
     video.pause();
@@ -775,6 +758,9 @@ async function startCount() {
           reverse: state.reverse,
           initial_inside: initial,
           model: $("model").value,
+          tracker: $("tracker").value,
+          lost_seconds: 3,
+          appearance: $("tracker").value === "botsort",
           crossing_margin: Number($("margin").value),
         },
       }),
@@ -782,7 +768,7 @@ async function startCount() {
   socket.onmessage = async (event) => {
     const data = JSON.parse(event.data);
     if (data.type === "loading") {
-      status("Getting tracking ready");
+      status("Loading model");
       return;
     }
     if (data.type === "ready") {
@@ -806,6 +792,7 @@ async function startCount() {
       state.inFlight = false;
       state.previous = state.latest;
       state.latest = data;
+      motion.update(data.boxes, data.seconds);
       state.tracking.push(data);
       state.events.push(...data.events);
       numbers(data.inside, data.inflow, data.outflow);
@@ -837,7 +824,7 @@ async function startCount() {
       socket.close();
       try {
         await loadSession(id, false);
-        toast("Count saved on this computer.");
+        toast("Saved");
       } catch (error) {
         notice(error.message, true);
       } finally {
@@ -853,7 +840,7 @@ async function startCount() {
       state.active = state.preparing = state.finishing = false;
       state.inFlight = false;
       buttons();
-      status("Count stopped");
+      status("Stopped");
       socket.expectedClose = true;
       socket.close();
       state.finishResolve?.();
@@ -897,7 +884,7 @@ async function finish(complete = false) {
     }
     state.preparing = false;
     state.active = false;
-    status("Ready when you are");
+    status("Ready");
     buttons();
     return;
   }
@@ -980,12 +967,11 @@ async function loadSession(id, changeSource = true) {
 }
 async function showHistory() {
   $("historyDialog").showModal();
-  $("historyList").textContent = "Opening past counts…";
+  $("historyList").textContent = "Loading…";
   try {
     const rows = await api("/api/sessions");
     $("historyList").replaceChildren();
-    if (!rows.length)
-      $("historyList").textContent = "Your saved counts will appear here.";
+    if (!rows.length) $("historyList").textContent = "No saved counts";
     for (const row of rows) {
       const button = document.createElement("button");
       button.className = "history-row";
@@ -1013,7 +999,7 @@ async function showHistory() {
 }
 async function showSamples() {
   $("samplesDialog").showModal();
-  $("sampleList").textContent = "Opening recordings…";
+  $("sampleList").textContent = "Loading…";
   try {
     const data = await api("/api/info");
     $("sampleList").replaceChildren();
@@ -1111,8 +1097,7 @@ $("settingsButton").onclick = () => {
   $("settingsDialog").showModal();
 };
 $("targetFps").oninput = () => {
-  $("fpsLabel").textContent =
-    `Up to ${$("targetFps").value} fps; video playback keeps its original speed.`;
+  $("fpsLabel").textContent = `${$("targetFps").value} fps`;
 };
 $("historyNav").onclick = showHistory;
 $("closeHistory").onclick = () => $("historyDialog").close();

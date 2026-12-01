@@ -1,7 +1,7 @@
 # Traftrac
 
-Watch one entrance and follow **arrivals, departures, and estimated occupancy over time**.
-Recordings and USB webcams use the same [Supervision](https://github.com/roboflow/supervision)
+Watch entrances and follow **arrivals, departures, and estimated occupancy over time**.
+Recordings, USB webcams, and RTSP/HTTP cameras use the same [Supervision](https://github.com/roboflow/supervision)
 and [Trackers](https://github.com/roboflow/trackers) counting engine, with a local YOLOX detector.
 
 ## Open the app
@@ -48,7 +48,20 @@ interface remains in `app.py` for reference; install `.[legacy]` to run it separ
 5. Replay a saved count with its tracking overlay, inspect the timeline, or download
    the timeline CSV and HTML report. **Past counts** reopens saved work.
 
-## Use a USB webcam
+## Multiple doors and wireless cameras
+
+Open **Cameras & doors**. Add cameras, assign each to a physical door, connect, calibrate,
+and start a shared count. Choose one counting view per door, or combine calibrated,
+time-aligned views of the same floor area. Separate doors contribute to one occupancy
+timeline and one starting count.
+
+This dashboard captures cameras in Python and keeps counting when the browser closes.
+It supports USB device indices, RTSP/RTSPS and HTTP/HTTPS video streams, and paced recordings.
+Readers reconnect independently and expose the latest frame. The grid shows live tracking,
+measured capture/processing rates, door totals, and reports. See
+[camera setup and calibration](docs/MULTI_CAMERA.md) for the workflow and limits.
+
+## Use a USB webcam on the Video page
 
 1. Connect the webcam to the computer running Traftrac. Open the app at localhost in
    Chrome or Edge. If an embedded browser does not show the camera permission prompt,
@@ -64,7 +77,8 @@ interface remains in `app.py` for reference; install `.[legacy]` to run it separ
 The camera requests 1280 × 720 at 30 fps; actual capture depends on the device and browser.
 Camera frames are processed on this computer. Raw webcam video is not recorded. Tracking
 coordinates, crossings, and reports are saved. Keep this tab visible: background-tab
-throttling and sleep can interrupt capture. Unattended service operation is future work.
+throttling and sleep can interrupt capture. Cameras & doors provides server-side capture;
+a supervised Windows service and crash recovery remain future work.
 
 ## Smooth playback and real-time tracking
 
@@ -78,9 +92,10 @@ presentation time; cameras use a monotonic clock. Live boxes use short motion pr
 and expire when stale. Saved playback interpolates between observed boxes. These display
 changes do not add detections or crossing events.
 
-The default fast model is YOLOX-Tiny; **Detailed** selects YOLOX-S. The low-resolution
-four-person sample selects Detailed because overlapping people are harder to detect.
-Tracking targets up to 15 updates per second by default, adjustable from 3–30. The actual
+The live default is YOLOX-S with BoT-SORT and a short-lived torso-color cue. ByteTrack
+and YOLOX-Tiny remain available. A continuity step repairs brief ID fragmentation using
+position and appearance; it cannot establish identity after a long disappearance.
+Video targets 20 tracking updates per second; Cameras & doors targets 15 per view. The actual
 rate depends on the model, GPU/CPU, JPEG capture, and browser. Faster crossings can be missed
 at low tracking rates, even if video display is smooth.
 
@@ -117,12 +132,14 @@ Files default to the actual Windows **Documents/Codex/traftrac** folder, resolve
 Known Folders. Set `TRAFTRAC_DATA_DIR` to change it.
 
 - `traftrac.db`: sessions, calibration, timestamped crossings.
+- `camera-config.json`: cameras, door calibration, and local stream credentials.
 - `models/`: official ONNX weights, verified with pinned SHA-256 checksums.
 - `samples/`, `uploads/`, `media/`: input recordings, source references, cached previews.
 - `sessions/<id>/`: tracking coordinates, source metadata, CSV/JSON/HTML exports.
 
-The app does not upload video for inference, recognize faces, retain appearance embeddings,
-or identify people. Local uploads and tracking data remain until removed manually. Source
+Inference stays local. Temporary torso-color descriptors assist tracking in memory and
+are discarded; they are not saved or used to identify attendees. There is no face recognition.
+Local uploads and tracking data remain until removed manually. Source
 videos, model weights, counts, and reports stay out of Git. A session whose original file
 has moved can retain its counts even when video replay is unavailable.
 
@@ -138,7 +155,7 @@ The CLI still processes recorded files sequentially, with optional annotated vid
 
 Coordinates are fractions of width/height. Use `--reverse`, `--model yolox_tiny`,
 `--max-seconds 15`, or `--recorded-at "2026-12-01T09:00:00-06:00"` as needed.
-`traftrac --help` lists options. USB capture uses the browser interface.
+`traftrac --help` lists options. USB capture is available on Video and Cameras & doors.
 
 ## Check the build
 
@@ -147,7 +164,7 @@ Coordinates are fractions of width/height. Use `--reverse`, `--model yolox_tiny`
 .venv\Scripts\python.exe -m pytest -q
 .venv\Scripts\ruff.exe check .
 .venv\Scripts\ruff.exe format --check .
-node --test tests/frontend.test.cjs
+node --test tests/frontend.test.cjs tests/motion.test.cjs
 ```
 
 Node 22 is only needed for the page-controller regression tests, not to run the app.
@@ -155,10 +172,11 @@ Tests cover crossing direction, re-entry, line endpoints, jitter, occlusions, st
 video timing, exports, the live WebSocket protocol, invalid clocks/frames, bounded capture,
 and finishing while JPEG encoding is pending. CI runs on Windows and Linux.
 
-This prototype still needs validation at the church, a physical USB-camera soak test,
-and recovery testing on the intended computer. A NexiGo N60 was detected during final
-checks; browser camera permission is needed to complete the live-preview hardware check.
-The webcam frame protocol is covered by automated tests. See the prioritized
+The build has 47 Python tests and 11 JavaScript tests, covering short-gap ID recovery,
+smoothing, crossing logic, close followers, overlapping-view deduplication, separate doors,
+configured delay alignment, HTTP reconnection, storage, and exports. A physical NexiGo N60
+has been exercised locally. Multi-angle RTSP hardware and service-length church footage
+still need testing. See [tracking research](docs/TRACKING_RESEARCH.md) and
 [production-readiness work](docs/PRODUCTION_READINESS.md).
 
 ## Licenses and design

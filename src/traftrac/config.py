@@ -31,6 +31,8 @@ class CountingConfig:
     detection_threshold: float = 0.1
     lost_seconds: float = 1.0
     model: str = "yolox_s"
+    tracker: str = "bytetrack"
+    appearance: bool = False
 
     def __post_init__(self):
         for point in (self.line_start, self.line_end):
@@ -50,6 +52,10 @@ class CountingConfig:
             raise ValueError("Lost-track retention must be a positive number of seconds.")
         if self.model not in {"yolox_s", "yolox_tiny"}:
             raise ValueError("Choose yolox_s or yolox_tiny.")
+        if self.tracker not in {"bytetrack", "botsort"}:
+            raise ValueError("Choose ByteTrack or BoT-SORT.")
+        if self.appearance and self.tracker != "botsort":
+            raise ValueError("Appearance association requires BoT-SORT.")
 
     def to_dict(self) -> dict:
         return asdict(self)
