@@ -297,6 +297,21 @@
 .operator-mode .setup-section, .operator-mode .setup-control, .operator-mode #settings,
 .operator-mode #addCamera, .operator-mode .reorder, .operator-mode #resetLayout { display:none; }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline:3px solid #9b642d; outline-offset:3px; }
+.report-filters { display:flex; flex-wrap:wrap; align-items:end; gap:14px; margin:20px 0; }
+.report-filters .field { margin:0; flex:1; min-width:130px; }
+.table-scroll { overflow:auto; }
+.report-table, #doorComparison table { width:100%; border-collapse:collapse; }
+.report-table th,.report-table td,#doorComparison th,#doorComparison td { padding:14px 12px; text-align:left; border-bottom:1px solid var(--rule); font-size:13px; }
+.report-table { background:var(--paper); border-radius:12px; }
+.report-table a { display:inline-block; padding:5px 0; }
+.report-table input[type=checkbox] { width:20px; height:20px; accent-color:var(--green); }
+#comparisonChart { width:100%; }
+#comparisonChart text { font:12px Arial; fill:#526156; }
+.report-legend { display:flex; flex-wrap:wrap; gap:14px; padding:15px 22px; }
+.report-legend span { padding-left:10px; font-size:13px; }
+.chart-caption { text-align:center; color:var(--muted); font-size:12px; }
+#doorComparison { padding:0 22px 22px; }
+.sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
 .camera-tools button, .view-options button { min-height:40px; }
 @media (max-width:600px) {
   .page-header { flex-direction:column; gap:14px; }

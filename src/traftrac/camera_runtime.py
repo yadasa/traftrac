@@ -12,6 +12,7 @@ from dataclasses import replace
 
 import numpy as np
 
+from traftrac.analytics import flow_timeline
 from traftrac.capture import CameraReader
 from traftrac.counting import EntranceCounter
 from traftrac.fusion import DoorFusion, ViewFrame, align_views
@@ -56,6 +57,8 @@ class CameraManager:
             d.id: {"id": d.id, "name": d.name, "inflow": 0, "outflow": 0} for d in self.config.doors
         }
         self.events = []
+        self.adjustments = []
+        self.open_coverage = {}
         self.timeline = [{"seconds": 0, "inflow": 0, "outflow": 0, "inside": 0}]
         for door in self.config.doors:
             cameras = [c for c in self.config.cameras if c.enabled and c.door_id == door.id]
@@ -126,6 +129,51 @@ class CameraManager:
     def finish_count(self):
         return self._command("finish") if self.count else self.last_session
 
+    def adjust(self, delta, reason, operation_id):
+        return self._command("adjust", delta, reason, operation_id)
+
+    def _adjust(self, delta, reason, operation_id):
+        with self.lock:
+            if not self.count:
+                raise ValueError("Start a count before adding a correction.")
+            seconds = max(0, time.monotonic() - self.count["started"])
+            row = self.store.adjust(self.count["id"], seconds, delta, reason, operation_id)
+            if not any(a["id"] == row["id"] for a in self.adjustments):
+                self.adjustments.append(row)
+            self.timeline = flow_timeline(
+                self.count["initial"], self.events, self.adjustments, seconds
+            )
+            return row
+
+    def _coverage(self, now):
+        if not self.count or now - self.count["started"] < 2:
+            return
+        seconds = now - self.count["started"]
+        for camera in self.config.cameras:
+            if not camera.enabled:
+                continue
+            reader = self.readers[camera.id]
+            view = self.views.get(camera.id, {})
+            age = now - view.get("timestamp", self.count["started"]) - camera.latency_ms / 1000
+            kind = ""
+            if reader.status not in {"online", "ended"}:
+                kind = "offline"
+            elif reader.status != "ended" and age > 1.5:
+                kind = "stale"
+            elif reader.status == "online" and 0 < view.get("tracking_fps", 0) < 5:
+                kind = "slow"
+            previous = self.open_coverage.get(camera.id)
+            if previous and previous[0] == kind:
+                continue
+            if previous:
+                self.store.coverage_end(previous[1], seconds)
+                del self.open_coverage[camera.id]
+            if kind:
+                identity = self.store.coverage_start(
+                    self.count["id"], camera.id, camera.door_id, kind, seconds
+                )
+                self.open_coverage[camera.id] = (kind, identity)
+
     def stop(self):
         if self.count and self.ready:
             self.finish_count()
@@ -173,7 +221,8 @@ class CameraManager:
                     "seconds": seconds,
                     "inflow": self.entered,
                     "outflow": self.exited,
-                    "inside": self.count["initial"] + self.entered - self.exited,
+                    "inside": self.timeline[-1]["inside"],
+                    "adjustment": sum(a["delta"] for a in self.adjustments),
                 }
             )
             self.last_session = session_id
@@ -278,21 +327,7 @@ class CameraManager:
                 self.events.append(event)
             if batch:
                 self.events.sort(key=lambda event: (event["seconds"], event["id"]))
-                entered = exited = 0
-                self.timeline = [
-                    {"seconds": 0, "inflow": 0, "outflow": 0, "inside": count["initial"]}
-                ]
-                for event in self.events:
-                    entered += event["direction"] == "in"
-                    exited += event["direction"] == "out"
-                    self.timeline.append(
-                        {
-                            "seconds": event["seconds"],
-                            "inflow": entered,
-                            "outflow": exited,
-                            "inside": count["initial"] + entered - exited,
-                        }
-                    )
+                self.timeline = flow_timeline(count["initial"], self.events, self.adjustments)
         if batch or now - self._last_commit > 0.5:
             self.store.append(count["id"], batch, max(0, now - count["started"]))
             self._last_commit = now
@@ -317,11 +352,16 @@ class CameraManager:
             cameras = [c for c in self.config.cameras if c.enabled]
             cursor = 0
             self._last_commit = 0
+            last_health = 0
             while not self.stop_event.is_set():
                 while not self.commands.empty():
                     name, args, future = self.commands.get_nowait()
                     try:
-                        result = self._start_count(*args) if name == "start" else self._finish()
+                        result = {
+                            "start": self._start_count,
+                            "finish": self._finish,
+                            "adjust": self._adjust,
+                        }[name](*args)
                         future.set_result(result)
                     except Exception as exc:
                         future.set_exception(exc)
@@ -351,6 +391,10 @@ class CameraManager:
                     )
                 ):
                     self._finish()
+                now = time.monotonic()
+                if now - last_health > 0.5:
+                    self._coverage(now)
+                    last_health = now
                 if not worked:
                     self.stop_event.wait(0.005)
         except Exception:
@@ -382,7 +426,7 @@ class CameraManager:
                         {**b, "global_id": aliases.get((camera.id, b["id"]))}
                         for b in view.get("boxes", [])
                     ]
-                age = now - view.get("timestamp", now)
+                age = now - view.get("timestamp", now) - camera.latency_ms / 1000
                 if not reader or reader.status != "online" or age > 0.7:
                     view["boxes"] = []
                 views.append(
@@ -403,6 +447,7 @@ class CameraManager:
                 (count["initial"] if count else self.timeline[0]["inside"])
                 + self.entered
                 - self.exited
+                + sum(a["delta"] for a in self.adjustments)
             )
             return {
                 "server_time": now,
@@ -411,6 +456,10 @@ class CameraManager:
                 "error": self.error,
                 "provider": self.provider,
                 "counting": bool(count),
+                "name": count["name"] if count else None,
+                "initial_inside": count["initial"] if count else self.timeline[0]["inside"],
+                "adjustment": sum(a["delta"] for a in self.adjustments),
+                "adjustments": list(self.adjustments),
                 "session_id": count["id"] if count else self.last_session,
                 "seconds": max(0, seconds),
                 "inside": inside,

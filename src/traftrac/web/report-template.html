@@ -1,0 +1,19 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1"><title>${name} · Traftrac</title>
+    <style>body{font:16px/1.5 Arial;color:#17221b;background:#f3f0e5;max-width:1100px;margin:35px auto;padding:24px}
+    h1,h2{font-weight:500}.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}.metric{padding:20px;background:#fcfbf6;border-radius:12px}
+    strong{display:block;font-size:36px;color:#176740}table{width:100%;border-collapse:collapse;margin-bottom:25px}td,th{text-align:left;padding:10px;border-bottom:1px solid #17221b25}
+    svg{width:100%;background:#fcfbf6;margin-top:25px}svg text{font:12px Arial;fill:#526156}.notice{padding:14px;background:#f5ddd4}button{padding:12px 20px;border:1px solid #526156;border-radius:22px;background:#fcfbf6;color:#17221b;cursor:pointer}
+    button:focus-visible{outline:3px solid #9b642d}.muted{color:#526156}.scroll{overflow:auto}@media(max-width:600px){.metrics{grid-template-columns:1fr 1fr}body{padding:15px;margin:0}}
+    @media print{body{background:white;max-width:none;margin:0;padding:0;font-size:11pt}button,#reading{display:none}.metric,svg{background:white}tr,.metrics,svg{break-inside:avoid}h2{break-after:avoid}}</style></head><body>
+    <button onclick="window.print()">Print / Save PDF</button>
+    <h1>${name}</h1><p class="muted">${started_at} · ${status} · ${duration_minutes} minutes</p>
+    <div class="metrics"><div class="metric">Inside (estimate)<strong>${inside}</strong></div><div class="metric">In<strong>${inflow}</strong></div><div class="metric">Out<strong>${outflow}</strong></div><div class="metric">Peak<strong>${peak}</strong></div></div>
+    ${alerts}<h2>Occupancy</h2><svg id="plot" viewBox="0 0 1000 225" role="img" aria-label="Occupancy over time"><text x="15" y="30">${hi}</text><text x="15" y="180">${lo}</text><path d="${path}" fill="none" stroke="#176740" stroke-width="3"/>${ticks}</svg><p id="reading" class="muted">Move across the chart to inspect a time.</p>
+    <h2>Doors</h2><table><thead><tr><th>Door</th><th>In</th><th>Out</th></tr></thead><tbody>${doors}</tbody></table>
+    <h2>Flow by five-minute interval</h2><table><thead><tr><th>Time</th><th>In</th><th>Out</th></tr></thead><tbody>${buckets}</tbody></table>
+    <h2>Corrections</h2><p>Starting count: ${initial_inside}. Corrections: ${adjustment}. Crossing totals retain the original observations.</p>
+    <div class="scroll"><table><thead><tr><th>Count time</th><th>Change</th><th>Reason</th><th>Recorded at</th></tr></thead><tbody>${adjustments}</tbody></table></div>
+    <h2>Coverage</h2><table><thead><tr><th>Camera</th><th>Issue</th><th>From</th><th>To</th></tr></thead><tbody>${coverage}</tbody></table>
+    <p class="muted">Occupancy = starting count + in − out + corrections. Return visits are crossing events, not unique attendees.</p>
+    <script>const rows=${plot};document.getElementById('plot').addEventListener('pointermove',e=>{const r=e.currentTarget.getBoundingClientRect(),t=Math.max(0,Math.min(${duration},((e.clientX-r.left)/r.width*1000-45)/910*${duration}));let v=rows[0][1];for(const row of rows){if(row[0]>t)break;v=row[1];}document.getElementById('reading').textContent=(t/60).toFixed(1)+' min · '+v+' inside';});</script></body></html>

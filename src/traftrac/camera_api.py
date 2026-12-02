@@ -17,6 +17,40 @@ def install_camera_api(app, root, media, active, local_origin, web_root, detecto
     def camera_page():
         return FileResponse(web_root / "cameras.html")
 
+    @app.get("/reports")
+    def reports_page():
+        return FileResponse(web_root / "reports.html")
+
+    @app.get("/api/history")
+    def history(q: str = "", start: str = "", end: str = "", door: str = "", kind: str = ""):
+        from traftrac.history import catalogue
+
+        try:
+            return catalogue(root, manager.store, q, start, end, door, kind)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.get("/api/reports/compare")
+    def compare(ids: str):
+        from traftrac.history import comparison
+
+        try:
+            return comparison(root, manager.store, ids.split(","))
+        except (ValueError, KeyError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.get("/api/history/video/{session_id}/report")
+    def video_report(session_id: str):
+        from traftrac.reporting import export_session
+        from traftrac.storage import Store
+
+        try:
+            with Store(root / "traftrac.db") as store:
+                folder = export_session(store, session_id, root)
+            return FileResponse(folder / "report.html")
+        except ValueError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
     @app.get("/api/site/config")
     def configuration():
         return manager.config.public()
@@ -68,6 +102,15 @@ def install_camera_api(app, root, media, active, local_origin, web_root, detecto
         try:
             session_id = await asyncio.to_thread(manager.finish_count)
             return {"session_id": session_id}
+        except (ValueError, TimeoutError) as exc:
+            raise HTTPException(409, str(exc) or "Camera service is busy.") from exc
+
+    @app.post("/api/site/count/adjust")
+    async def adjust_count(payload: dict):
+        try:
+            return await asyncio.to_thread(
+                manager.adjust, payload.get("delta"), payload.get("reason"), payload.get("id")
+            )
         except (ValueError, TimeoutError) as exc:
             raise HTTPException(409, str(exc) or "Camera service is busy.") from exc
 
@@ -139,6 +182,30 @@ def install_camera_api(app, root, media, active, local_origin, web_root, detecto
                 manager.store.csv(session_id),
                 media_type="text/csv",
                 headers={"Content-Disposition": 'attachment; filename="crossings.csv"'},
+            )
+        except ValueError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.get("/api/site/sessions/{session_id}/export/{kind}.csv")
+    def export_csv(session_id: str, kind: str):
+        try:
+            return Response(
+                manager.store.csv(session_id, kind),
+                media_type="text/csv",
+                headers={"Content-Disposition": f'attachment; filename="{kind}.csv"'},
+            )
+        except ValueError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.get("/api/site/sessions/{session_id}/bundle.zip")
+    def report_bundle(session_id: str):
+        from traftrac.site_report import bundle
+
+        try:
+            return Response(
+                bundle(manager.store, session_id),
+                media_type="application/zip",
+                headers={"Content-Disposition": 'attachment; filename="attendance-report.zip"'},
             )
         except ValueError as exc:
             raise HTTPException(404, str(exc)) from exc

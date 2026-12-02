@@ -265,6 +265,10 @@ function applyState(data) {
     ? playbackEnded ? "Playback finished" : `${online}/${enabled.length} online`
     : "Disconnected";
   $("connection").classList.toggle("running", data.counting);
+  $("adjustCount").disabled = !data.counting;
+  $("adjustmentNote").hidden = !data.adjustment;
+  $("adjustmentNote").textContent = `Corrections: ${data.adjustment > 0 ? "+" : ""}${data.adjustment || 0}`;
+  if (data.counting && data.name) { $("countName").value = data.name; $("baseline").value = data.initial_inside; }
   const healthItems = data.cameras.filter(c => config.cameras.some(v => v.id === c.id && v.enabled));
   const healthSignature = healthItems.map(c => `${c.id}:${Dashboard.health(c, data.running).text}`).join();
   if ($("healthBar").dataset.signature !== healthSignature) {
@@ -364,6 +368,8 @@ function applyState(data) {
   if (data.session_id) {
     $("report").href = `/api/site/sessions/${data.session_id}/report`;
     $("csv").href = `/api/site/sessions/${data.session_id}/events.csv`;
+    $("timelineCsv").href = `/api/site/sessions/${data.session_id}/export/timeline.csv`;
+    $("bundle").href = `/api/site/sessions/${data.session_id}/bundle.zip`;
   }
 }
 function drawTimeline(rows) {
@@ -975,6 +981,20 @@ $("siteSettingsForm").onsubmit = async (event) => {
   }
 };
 $("addCamera").onclick = () => openCamera();
+let correctionId;
+$("adjustCount").onclick = () => {
+  correctionId = crypto.randomUUID();
+  $("adjustDelta").value = 1; $("adjustReason").value = "";
+  formError("adjustError"); $("adjustDialog").showModal();
+};
+$("adjustForm").onsubmit = async event => {
+  event.preventDefault(); const button = event.submitter; button.disabled = true;
+  try {
+    await api("/api/site/count/adjust", {id:correctionId, delta:Number($("adjustDelta").value), reason:$("adjustReason").value});
+    $("adjustDialog").close();
+  } catch (error) { formError("adjustError", error); }
+  finally { button.disabled = false; }
+};
 $("operatorMode").onclick = () => { display.operator = !display.operator; saveDisplay(); };
 $("showLabels").onchange = event => { display.labels = event.target.checked; saveDisplay(); };
 $("leaveFocus").onclick = () => { display.focused = null; saveDisplay(); };
@@ -1012,34 +1032,7 @@ $("start").onclick = async () => {
     button.disabled = false;
   }
 };
-$("history").onclick = async () => {
-  $("historyDialog").showModal();
-  $("historyList").textContent = "Loading…";
-  try {
-    const rows = await api("/api/site/sessions");
-    $("historyList").replaceChildren();
-    if (!rows.length) $("historyList").textContent = "No saved counts";
-    for (const row of rows) {
-      const link = element("a", "history-row"),
-        text = element("span");
-      link.href = `/api/site/sessions/${row.id}/report`;
-      link.target = "_blank";
-      link.rel = "noopener";
-      text.append(
-        element("strong", "", row.name),
-        element(
-          "small",
-          "",
-          `${new Date(row.started_at).toLocaleString()} · ${row.inflow} in · ${row.outflow} out · ${row.inside} inside`,
-        ),
-      );
-      link.append(text, document.createTextNode("↗"));
-      $("historyList").append(link);
-    }
-  } catch (error) {
-    $("historyList").textContent = error.message;
-  }
-};
+$("history").onclick = () => { location.href = "/reports"; };
 for (const button of document.querySelectorAll("[data-close]"))
   button.onclick = () => $(button.dataset.close).close();
 window.addEventListener("resize", () => {

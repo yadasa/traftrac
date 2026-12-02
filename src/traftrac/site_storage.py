@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import csv
-import html
 import io
 import json
 import sqlite3
@@ -11,6 +10,8 @@ import uuid
 from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+
+from traftrac.analytics import csv_cell, flow_timeline, intervals, wall_time
 
 
 class SiteStore:
@@ -32,6 +33,16 @@ class SiteStore:
                 );
                 CREATE INDEX IF NOT EXISTS site_events_by_session
                     ON site_events(session_id,seconds);
+                CREATE TABLE IF NOT EXISTS site_adjustments (
+                    id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES site_sessions(id),
+                    seconds REAL NOT NULL, delta INTEGER NOT NULL, reason TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS site_coverage (
+                    id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES site_sessions(id),
+                    camera_id TEXT NOT NULL, door_id TEXT NOT NULL, kind TEXT NOT NULL,
+                    start REAL NOT NULL, end REAL
+                );
             """)
 
     @contextmanager
@@ -48,6 +59,7 @@ class SiteStore:
             raise ValueError("Starting count must be a whole number of zero or more.")
         session_id = uuid.uuid4().hex
         snapshot = config.public()
+        snapshot["coverage_version"] = 1
         for camera in snapshot["cameras"]:
             camera.pop("url", None)
         with self.db() as db:
@@ -92,6 +104,76 @@ class SiteStore:
                 "WHERE id=?",
                 (status, duration, datetime.now(UTC).isoformat(), session_id),
             )
+            db.execute(
+                "UPDATE site_coverage SET end=? WHERE session_id=? AND end IS NULL",
+                (duration, session_id),
+            )
+
+    def adjust(self, session_id, seconds, delta, reason, operation_id):
+        import math
+
+        if (
+            isinstance(delta, bool)
+            or not isinstance(delta, int)
+            or delta == 0
+            or abs(delta) > 100000
+        ):
+            raise ValueError("Enter a non-zero whole-number change.")
+        if not isinstance(reason, str) or not reason.strip() or len(reason) > 300:
+            raise ValueError("Enter a reason of 1–300 characters.")
+        if not math.isfinite(seconds) or seconds < 0:
+            raise ValueError("Invalid correction time.")
+        try:
+            uuid.UUID(operation_id)
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise ValueError("Invalid correction identifier.") from exc
+        with self.db() as db:
+            row = db.execute(
+                "SELECT * FROM site_adjustments WHERE id=?", (operation_id,)
+            ).fetchone()
+            if row:
+                if (
+                    row["session_id"] != session_id
+                    or row["delta"] != delta
+                    or row["reason"] != reason.strip()
+                ):
+                    raise ValueError("Correction identifier already used.")
+                return dict(row)
+            if (
+                db.execute("SELECT 1 FROM site_sessions WHERE id=?", (session_id,)).fetchone()
+                is None
+            ):
+                raise ValueError("Count not found.")
+            db.execute(
+                "INSERT INTO site_adjustments VALUES (?,?,?,?,?,?)",
+                (
+                    operation_id,
+                    session_id,
+                    seconds,
+                    delta,
+                    reason.strip(),
+                    datetime.now(UTC).isoformat(),
+                ),
+            )
+            return dict(
+                db.execute("SELECT * FROM site_adjustments WHERE id=?", (operation_id,)).fetchone()
+            )
+
+    def coverage_start(self, session_id, camera_id, door_id, kind, seconds):
+        identity = uuid.uuid4().hex
+        with self.db() as db:
+            db.execute(
+                "INSERT INTO site_coverage VALUES (?,?,?,?,?,?,NULL)",
+                (identity, session_id, camera_id, door_id, kind, max(0, seconds)),
+            )
+        return identity
+
+    def coverage_end(self, identity, seconds):
+        with self.db() as db:
+            db.execute(
+                "UPDATE site_coverage SET end=MAX(start,?) WHERE id=? AND end IS NULL",
+                (seconds, identity),
+            )
 
     def get(self, session_id):
         with self.db() as db:
@@ -106,34 +188,44 @@ class SiteStore:
                     (session_id,),
                 )
             ]
+            adjustments = [
+                dict(r)
+                for r in db.execute(
+                    "SELECT * FROM site_adjustments WHERE session_id=? ORDER BY seconds,id",
+                    (session_id,),
+                )
+            ]
+            coverage = [
+                dict(r)
+                for r in db.execute(
+                    "SELECT * FROM site_coverage WHERE session_id=? ORDER BY start,id",
+                    (session_id,),
+                )
+            ]
         config = json.loads(session.pop("config_json"))
         doors = {
             d["id"]: {"id": d["id"], "name": d["name"], "inflow": 0, "outflow": 0}
             for d in config["doors"]
         }
         entered = exited = 0
-        timeline = [{"seconds": 0, "inflow": 0, "outflow": 0, "inside": session["initial_inside"]}]
         for event in events:
             event["cameras"] = json.loads(event.pop("cameras_json"))
             direction = "inflow" if event["direction"] == "in" else "outflow"
             doors[event["door_id"]][direction] += 1
             entered += event["direction"] == "in"
             exited += event["direction"] == "out"
-            timeline.append(
-                {
-                    "seconds": event["seconds"],
-                    "inflow": entered,
-                    "outflow": exited,
-                    "inside": session["initial_inside"] + entered - exited,
-                }
-            )
-        if session["duration"] > timeline[-1]["seconds"]:
-            timeline.append({**timeline[-1], "seconds": session["duration"]})
+        timeline = flow_timeline(
+            session["initial_inside"], events, adjustments, session["duration"]
+        )
         return {
             **session,
             "inflow": entered,
             "outflow": exited,
-            "inside": session["initial_inside"] + entered - exited,
+            "inside": timeline[-1]["inside"],
+            "adjustment": sum(a["delta"] for a in adjustments),
+            "adjustments": adjustments,
+            "coverage": coverage,
+            "intervals": intervals(events, session["duration"]),
             "peak": max(t["inside"] for t in timeline),
             "negative": any(t["inside"] < 0 for t in timeline),
             "doors": list(doors.values()),
@@ -151,22 +243,57 @@ class SiteStore:
             {
                 k: v
                 for k, v in self.get(i).items()
-                if k not in {"events", "timeline", "configuration"}
+                if k
+                not in {
+                    "events",
+                    "timeline",
+                    "configuration",
+                    "adjustments",
+                    "coverage",
+                    "intervals",
+                }
             }
             for i in ids
         ]
 
-    def csv(self, session_id):
+    def csv(self, session_id, kind="events"):
         data = self.get(session_id)
         output = io.StringIO(newline="")
         writer = csv.writer(output)
-        writer.writerow(["seconds", "door", "direction", "track_id", "camera_views"])
+        if kind == "timeline":
+            writer.writerow(["seconds", "time", "inflow", "outflow", "adjustment", "inside"])
+            for row in data["timeline"]:
+                writer.writerow(
+                    [
+                        round(row["seconds"], 3),
+                        wall_time(data["started_at"], row["seconds"]),
+                        row["inflow"],
+                        row["outflow"],
+                        row["adjustment"],
+                        row["inside"],
+                    ]
+                )
+            return output.getvalue()
+        if kind in {"coverage", "adjustments"}:
+            fields = (
+                ["camera_id", "door_id", "kind", "start", "end"]
+                if kind == "coverage"
+                else ["seconds", "delta", "reason", "created_at", "id"]
+            )
+            writer.writerow(fields)
+            for row in data[kind]:
+                writer.writerow([csv_cell(row.get(k, "")) for k in fields])
+            return output.getvalue()
+        if kind != "events":
+            raise ValueError("Unknown export.")
+        writer.writerow(["seconds", "time", "door", "direction", "track_id", "camera_views"])
         names = {d["id"]: d["name"] for d in data["doors"]}
         for event in data["events"]:
             writer.writerow(
                 [
                     round(event["seconds"], 3),
-                    names[event["door_id"]],
+                    wall_time(data["started_at"], event["seconds"]),
+                    csv_cell(names[event["door_id"]]),
                     event["direction"],
                     event["track_id"],
                     "|".join(event["cameras"]),
@@ -176,52 +303,6 @@ class SiteStore:
 
     def report(self, session_id):
         data = self.get(session_id)
-        name = html.escape(data["name"])
-        doors = "".join(
-            f"<tr><td>{html.escape(d['name'])}</td><td>{d['inflow']}</td><td>{d['outflow']}</td></tr>"
-            for d in data["doors"]
-        )
-        max_y = max(1, data["peak"])
-        min_y = min(0, *(r["inside"] for r in data["timeline"]))
+        from traftrac.site_report import render_report
 
-        def x(t):
-            return 20 + 960 * t / max(1, data["duration"])
-
-        def y(count):
-            return 180 - 160 * (count - min_y) / (max_y - min_y)
-
-        path = f"M {x(0)} {y(data['initial_inside'])}"
-        for row in data["timeline"]:
-            path += f" H {x(row['seconds']):.1f} V {y(row['inside']):.1f}"
-        path += f" H {x(data['duration']):.1f}"
-        alert = (
-            "<p>Estimate fell below zero. Review the baseline and crossings.</p>"
-            if data["negative"]
-            else ""
-        )
-        return f'''<!doctype html><html lang="en"><meta charset="utf-8">
-        <meta name="viewport" content="width=device-width,initial-scale=1">
-        <title>{name} · Traftrac</title>
-        <style>
-        body{{font:16px Arial;color:#17221b;background:#f3f0e5;max-width:1100px;
-        margin:40px auto;padding:24px}}h1{{font-weight:500}}
-        .metrics{{display:flex;gap:36px;padding:24px;background:#fcfbf6;border-radius:14px}}
-        strong{{font-size:36px;display:block;color:#176740}}
-        table{{width:100%;border-collapse:collapse}}
-        th,td{{text-align:left;padding:12px;border-bottom:1px solid #17221b22}}
-        svg{{width:100%;background:#fcfbf6;margin:24px 0}}small{{color:#526156}}
-        </style>
-        <h1>{name}</h1><p>{html.escape(data["started_at"])} ·
-        {html.escape(data["status"])} · {data["duration"]:.1f} seconds</p>
-        <div class="metrics">
-        <div>Inside (estimate)<strong>{data["inside"]}</strong></div>
-        <div>In<strong>{data["inflow"]}</strong></div>
-        <div>Out<strong>{data["outflow"]}</strong></div>
-        <div>Peak<strong>{data["peak"]}</strong></div></div>{alert}
-        <svg viewBox="0 0 1000 200" role="img" aria-label="Occupancy over time">
-        <path d="{path}" fill="none" stroke="#176740" stroke-width="3"/></svg>
-        <table><thead><tr><th>Door</th><th>In</th><th>Out</th></tr></thead>
-        <tbody>{doors}</tbody></table>
-        <p><small>Starting count: {data["initial_inside"]}.
-        Occupancy = starting count + in − out.
-        Track IDs are temporary; return visits are counted.</small></p></html>'''
+        return render_report(data)

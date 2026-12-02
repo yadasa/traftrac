@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
+const { URLSearchParams } = require("node:url");
 const test = require("node:test");
 const path = require("node:path");
 
@@ -83,6 +84,7 @@ function player() {
     },
   };
   const context = vm.createContext({
+    URLSearchParams,
     document: {
       getElementById: get,
       createElement: element,

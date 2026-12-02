@@ -33,6 +33,7 @@
       <section class="metrics" aria-label="Attendance">
         <article class="metric inside">
           <span>Inside (estimate)</span><strong id="inside">0</strong>
+          <small id="adjustmentNote" hidden></small>
         </article>
         <article class="metric">
           <span>In</span><strong id="inflow">0</strong>
@@ -69,6 +70,7 @@
           ><button class="button primary" id="start" disabled>
             Start count</button
           ><button class="button secondary" id="stop" hidden>Stop count</button>
+          <button class="button secondary" id="adjustCount" disabled>Correct count</button>
         </div>
       </section>
       <div id="cameras" class="camera-grid"></div>
@@ -101,6 +103,8 @@
         <div id="exports" class="report-links" hidden>
           <a id="report" target="_blank" rel="noopener">Report ↗</a
           ><a id="csv" download>Crossings CSV</a>
+          <a id="timelineCsv" download>Timeline CSV</a>
+          <a id="bundle" download>All reports</a>
         </div>
       </section>
       <section class="timeline-card">
@@ -113,6 +117,15 @@
         </ol>
       </section>
     </main>
+    <dialog id="adjustDialog" aria-labelledby="adjustHeading">
+      <form id="adjustForm">
+        <div class="dialog-heading"><h2 id="adjustHeading">Correct count</h2><button type="button" class="icon-button" data-close="adjustDialog" aria-label="Close correction">×</button></div>
+        <label class="field">Change by<input id="adjustDelta" type="number" step="1" min="-100000" max="100000" value="1" required /></label>
+        <label class="field">Reason<input id="adjustReason" maxlength="300" required /></label>
+        <div class="dialog-actions"><button class="button primary" type="submit">Save correction</button></div>
+        <p id="adjustError" class="form-error" role="alert" hidden></p>
+      </form>
+    </dialog>
     <dialog id="cameraDialog">
       <form id="cameraForm">
         <div class="dialog-heading">

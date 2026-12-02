@@ -1211,3 +1211,6 @@ $("chart").addEventListener(
 );
 resetCount();
 requestAnimationFrame(animation);
+const requestedSession = new URLSearchParams(location.search).get("session");
+if (requestedSession && /^[a-f0-9]{32}$/.test(requestedSession))
+  loadSession(requestedSession).catch(error => notice(error.message, true));
