@@ -127,6 +127,8 @@ class DoorFusion:
         self.next_id = 0
         self.last_time = -math.inf
         self.last_rows = []
+        self.last_observations = []
+        self.spread = None
 
     def clusters(self, frames, now):
         clusters = []
@@ -210,6 +212,8 @@ class DoorFusion:
                 if cost[i, j] < 1e5:
                     assigned[j] = tracks[i]
         rows, sources = [], {}
+        self.last_observations = []
+        deviations = []
         for j, cluster in enumerate(clusters):
             point = cluster.point
             track = assigned.get(j)
@@ -217,6 +221,18 @@ class DoorFusion:
                 track = WorldTrack(self.next_id, point, np.zeros(2), now)
                 self.tracks[track.id] = track
                 self.next_id += 1
+            for observation in cluster.observations:
+                self.last_observations.append(
+                    {
+                        "id": track.id,
+                        "camera": observation.camera,
+                        "point": (observation.point / [self.door.width, self.door.depth]).tolist(),
+                    }
+                )
+            if len(cluster.observations) > 1:
+                deviations.extend(
+                    float(np.linalg.norm(o.point - point)) for o in cluster.observations
+                )
             fresh = any(o.sequence > track.tokens.get(o.camera, -1) for o in cluster.observations)
             if not fresh:
                 continue
@@ -235,6 +251,7 @@ class DoorFusion:
             rows.append((track.id, normalized))
             sources[track.id] = sorted({o.camera for o in cluster.observations})
         self.last_rows = [{"id": i, "point": p.tolist(), "cameras": sources[i]} for i, p in rows]
+        self.spread = round(float(np.median(deviations)), 3) if deviations else None
         return [
             {"track_id": i, "direction": direction, "cameras": sources[i]}
             for i, direction in self.gate.update(rows)

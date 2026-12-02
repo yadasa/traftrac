@@ -12,6 +12,75 @@ from traftrac.site_config import SiteConfig
 def install_camera_api(app, root, media, active, local_origin, web_root, detector_factory=None):
     manager = CameraManager(root, media, detector_factory)
     app.state.cameras = manager
+    from traftrac.services import LocalSettings, ReportExports
+
+    settings = LocalSettings(root)
+    from traftrac.clips import ClipArchive
+
+    manager.clips = ClipArchive(root, settings)
+    app.state.services = settings
+    app.state.report_exports = ReportExports(root, manager.store, settings)
+
+    @app.get("/api/devices/usb")
+    def usb_devices():
+        from traftrac.discovery import usb_devices as discover
+
+        try:
+            return discover()
+        except (ImportError, OSError) as exc:
+            raise HTTPException(
+                503, "USB camera discovery is unavailable. Enter an index manually."
+            ) from exc
+
+    @app.post("/api/devices/network")
+    def network_devices():
+        from traftrac.discovery import network_devices as discover
+
+        try:
+            return discover()
+        except OSError as exc:
+            raise HTTPException(
+                503, "Network discovery is unavailable. Enter the stream URL manually."
+            ) from exc
+
+    @app.get("/api/services")
+    def service_settings():
+        return settings.get()
+
+    @app.put("/api/services/settings")
+    def save_service_settings(payload: dict):
+        try:
+            return settings.update(
+                {k: v for k, v in payload.items() if k in {"clips", "clip_limit_mb", "exports"}}
+            )
+        except (ValueError, TypeError, KeyError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/api/services/presets")
+    def save_preset(payload: dict):
+        try:
+            return settings.save_preset(payload, {c.id for c in manager.config.cameras})
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.get("/api/report-exports")
+    def export_runs():
+        return app.state.report_exports.list_runs()
+
+    @app.post("/api/report-exports/run")
+    def run_exports():
+        try:
+            return {"id": app.state.report_exports.run_now()}
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.get("/api/report-exports/{identity}/{filename}")
+    def download_export(identity: str, filename: str):
+        try:
+            path = app.state.report_exports.file(identity, filename)
+            return FileResponse(path, filename=path.name)
+        except ValueError as exc:
+            raise HTTPException(404, str(exc)) from exc
 
     @app.get("/cameras")
     def camera_page():
@@ -20,6 +89,40 @@ def install_camera_api(app, root, media, active, local_origin, web_root, detecto
     @app.get("/reports")
     def reports_page():
         return FileResponse(web_root / "reports.html")
+
+    @app.get("/review")
+    def review_page():
+        return FileResponse(web_root / "review.html")
+
+    @app.get("/api/site/sessions/{session_id}/clips")
+    def review_clips(session_id: str):
+        from traftrac.clips import clip_catalogue
+
+        try:
+            data = manager.store.get(session_id)
+            return {
+                "enabled": data["configuration"].get("review_clips", False),
+                "clips": clip_catalogue(root, session_id),
+                "events": data["events"],
+                "cameras": data["configuration"]["cameras"],
+            }
+        except ValueError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.get("/api/site/clips/{session_id}/{event_id}/{camera_id}.mp4")
+    def review_video(session_id: str, event_id: str, camera_id: str):
+        import re
+
+        if (
+            not re.fullmatch(r"[a-f0-9]{32}", session_id)
+            or not re.fullmatch(r"[a-f0-9]{32}", event_id)
+            or not re.fullmatch(r"[a-zA-Z0-9_-]{1,60}", camera_id)
+        ):
+            raise HTTPException(404, "Clip not found.")
+        path = root / "clips" / session_id / event_id / f"{camera_id}.mp4"
+        if not path.is_file():
+            raise HTTPException(404, "Clip not found.")
+        return FileResponse(path, media_type="video/mp4")
 
     @app.get("/api/history")
     def history(q: str = "", start: str = "", end: str = "", door: str = "", kind: str = ""):
@@ -144,12 +247,26 @@ def install_camera_api(app, root, media, active, local_origin, web_root, detecto
         )
 
     @app.get("/api/site/cameras/{camera_id}/frame")
-    def frame(camera_id: str):
+    def frame(camera_id: str, at: float | None = None):
         reader = manager.readers.get(camera_id)
         jpeg = reader.preview()[1] if reader else None
+        timestamp = None
+        if at is not None:
+            import math
+
+            if not math.isfinite(at):
+                raise HTTPException(400, "Invalid frame time.")
+            buffered = reader.frame_at(at) if reader else None
+            if not buffered:
+                raise HTTPException(409, "No buffered frame at that time. Freeze the views again.")
+            timestamp, jpeg = buffered
         if not jpeg:
             raise HTTPException(404, "No camera frame yet.")
-        return Response(jpeg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+        return Response(
+            jpeg,
+            media_type="image/jpeg",
+            headers={"Cache-Control": "no-store", "X-Frame-Time": str(timestamp or 0)},
+        )
 
     @app.websocket("/api/site/stream")
     async def stream(socket: WebSocket):

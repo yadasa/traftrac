@@ -63,6 +63,7 @@ rich==15.0.0
 rpds-py==2026.9.1
 ruff==0.17.6
 scipy==1.18.1
+cv2-enumerate-cameras==1.4.0; sys_platform == 'win32'
 starlette==1.10.0
 streamlit-image-coordinates==0.4.1
 streamlit==1.67.0

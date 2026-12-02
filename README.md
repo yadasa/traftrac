@@ -164,7 +164,7 @@ Coordinates are fractions of width/height. Use `--reverse`, `--model yolox_tiny`
 .venv\Scripts\python.exe -m pytest -q
 .venv\Scripts\ruff.exe check .
 .venv\Scripts\ruff.exe format --check .
-node --test tests/frontend.test.cjs tests/motion.test.cjs
+node --test tests/frontend.test.cjs tests/motion.test.cjs tests/dashboard.test.cjs
 ```
 
 Node 22 is only needed for the page-controller regression tests, not to run the app.
@@ -172,12 +172,30 @@ Tests cover crossing direction, re-entry, line endpoints, jitter, occlusions, st
 video timing, exports, the live WebSocket protocol, invalid clocks/frames, bounded capture,
 and finishing while JPEG encoding is pending. CI runs on Windows and Linux.
 
-The build has 47 Python tests and 11 JavaScript tests, covering short-gap ID recovery,
+The build has 59 Python tests and 14 JavaScript tests, covering short-gap ID recovery,
 smoothing, crossing logic, close followers, overlapping-view deduplication, separate doors,
 configured delay alignment, HTTP reconnection, storage, and exports. A physical NexiGo N60
 has been exercised locally. Multi-angle RTSP hardware and service-length church footage
 still need testing. See [tracking research](docs/TRACKING_RESEARCH.md) and
 [production-readiness work](docs/PRODUCTION_READINESS.md).
+
+## Camera workflows and reports
+
+Cameras & doors includes focus view, saved camera order, operator mode, optional track
+labels, USB device names, ONVIF discovery, and a setup test. Calibration has numeric
+coordinates, projected points, and frozen side-by-side views for adjusting delays.
+Service presets save the name, time, baseline, and cameras; operators start counts manually.
+
+Reports combines camera and video history, filters by name/date/door, compares up to six
+services, and includes per-door totals, intervals, coverage, and corrections. Corrections
+require a reason and leave raw crossing totals unchanged. Reports support printing / Save
+as PDF, CSV, and ZIP. Scheduled exports write finished camera reports locally while the
+server runs; video reports remain manually exportable. Nothing is emailed automatically.
+
+Optional crossing clips start disabled. They retain available frames for two seconds
+before and after an event, separately from inference. A storage cap stops new clips
+rather than deleting existing clips. See [operating notes](docs/OPERATIONS.md) and
+[implementation details and limits](docs/UI_UX_REPORTING_BACKLOG.md).
 
 ## Licenses and design
 

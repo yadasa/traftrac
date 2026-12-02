@@ -6,9 +6,12 @@ import uuid
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from traftrac.config import CountingConfig
-from traftrac.counting import Crossing
+
+if TYPE_CHECKING:
+    from traftrac.counting import Crossing
 
 
 class Store:

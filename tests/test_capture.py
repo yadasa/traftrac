@@ -67,6 +67,8 @@ def test_http_mjpeg_reconnects_and_replaces_old_frames(tmp_path):
         packet = reader.latest()
         assert packet.image.shape == (64, 64, 3)
         assert reader.preview()[1].startswith(b"\xff\xd8")
+        assert reader.frame_at(packet.timestamp) is not None
+        assert reader.buffered(packet.timestamp - 0.5, packet.timestamp)
         assert packet.sequence > 1  # no queue of old frames is exposed
     finally:
         reader.stop()

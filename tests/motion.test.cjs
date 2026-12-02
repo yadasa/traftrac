@@ -40,11 +40,10 @@ test("moving tracks remain responsive and missing tracks expire", () => {
   assert.equal(smooth.at(5).length, 0);
 });
 
-
 test("shared view labels survive smoothing independently of camera-local IDs", () => {
   const smooth = new TrackSmoother();
-  smooth.update([{id: 8, global_id: 2, box:[0.2,0.2,0.4,0.8]}], 0);
+  smooth.update([{ id: 8, global_id: 2, box: [0.2, 0.2, 0.4, 0.8] }], 0);
   assert.equal(smooth.at(0)[0].global_id, 2);
-  smooth.update([{id: 8, global_id: 3, box:[0.21,0.2,0.41,0.8]}], 0.1);
+  smooth.update([{ id: 8, global_id: 3, box: [0.21, 0.2, 0.41, 0.8] }], 0.1);
   assert.equal(smooth.at(0.1)[0].global_id, 3);
 });

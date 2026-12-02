@@ -1099,7 +1099,9 @@ $("settingsButton").onclick = () => {
 $("targetFps").oninput = () => {
   $("fpsLabel").textContent = `${$("targetFps").value} fps`;
 };
-$("historyNav").onclick = showHistory;
+$("historyNav").onclick = () => {
+  location.href = "/reports";
+};
 $("closeHistory").onclick = () => $("historyDialog").close();
 $("closeSamples").onclick = () => $("samplesDialog").close();
 $("watchNav").onclick = () => $("historyDialog").close();
@@ -1213,4 +1215,4 @@ resetCount();
 requestAnimationFrame(animation);
 const requestedSession = new URLSearchParams(location.search).get("session");
 if (requestedSession && /^[a-f0-9]{32}$/.test(requestedSession))
-  loadSession(requestedSession).catch(error => notice(error.message, true));
+  loadSession(requestedSession).catch((error) => notice(error.message, true));

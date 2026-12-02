@@ -54,6 +54,7 @@ class Camera:
     door_id: str
     kind: str = "usb"
     device: int = 0
+    device_path: str = ""
     url: str = ""
     username: str = ""
     password: str = ""
@@ -74,6 +75,8 @@ class Camera:
             raise ValueError("Choose USB, network, or recording.")
         if not isinstance(self.device, int) or not 0 <= self.device <= 16:
             raise ValueError("USB device index must be between 0 and 16.")
+        if not isinstance(self.device_path, str) or len(self.device_path) > 4096:
+            raise ValueError("Invalid USB device path.")
         if self.kind == "network":
             parsed = urlsplit(self.url)
             if parsed.scheme not in {"rtsp", "rtsps", "http", "https"} or not parsed.hostname:

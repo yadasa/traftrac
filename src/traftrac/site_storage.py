@@ -54,14 +54,16 @@ class SiteStore:
             yield db
             db.commit()
 
-    def create(self, name, initial, config):
+    def create(self, name, initial, config, review_clips=False):
         if not isinstance(initial, int) or initial < 0:
             raise ValueError("Starting count must be a whole number of zero or more.")
         session_id = uuid.uuid4().hex
         snapshot = config.public()
         snapshot["coverage_version"] = 1
+        snapshot["review_clips"] = review_clips
         for camera in snapshot["cameras"]:
             camera.pop("url", None)
+            camera.pop("device_path", None)
         with self.db() as db:
             db.execute(
                 "INSERT INTO site_sessions (id,name,initial_inside,started_at,status,config_json) "
@@ -159,8 +161,8 @@ class SiteStore:
                 db.execute("SELECT * FROM site_adjustments WHERE id=?", (operation_id,)).fetchone()
             )
 
-    def coverage_start(self, session_id, camera_id, door_id, kind, seconds):
-        identity = uuid.uuid4().hex
+    def coverage_start(self, session_id, camera_id, door_id, kind, seconds, identity=None):
+        identity = identity or uuid.uuid4().hex
         with self.db() as db:
             db.execute(
                 "INSERT INTO site_coverage VALUES (?,?,?,?,?,?,NULL)",

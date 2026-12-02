@@ -134,6 +134,47 @@ def wait_for(predicate, timeout=8):
     raise AssertionError("Condition timed out")
 
 
+def test_recordings_wait_for_session_storage_before_starting(tmp_path):
+    from traftrac.media import MediaLibrary
+
+    manager = CameraManager(tmp_path, MediaLibrary(tmp_path), lambda *_: FakeDetector(), FakeReader)
+    config = SiteConfig(
+        [Door("main", "Main")], [Camera("a", "Front", "main", kind="recording", media_id="a" * 32)]
+    )
+    manager.save_config(config)
+    entered, release = threading.Event(), threading.Event()
+    original = manager.store.create
+
+    def delayed(*args, **kwargs):
+        entered.set()
+        assert release.wait(5)
+        return original(*args, **kwargs)
+
+    manager.store.create = delayed
+    result = []
+    starter = None
+    try:
+        manager.start()
+        wait_for(lambda: manager.ready and manager.readers["a"].latest())
+        starter = threading.Thread(target=lambda: result.append(manager.start_count("Test", 0)))
+        starter.start()
+        assert entered.wait(3)
+        assert manager.snapshot()["preparing"]
+        assert manager.readers["a"].stop_event.is_set()
+        with pytest.raises(ValueError, match="in progress"):
+            manager.save_config(config)
+        started = time.monotonic()
+        release.set()
+        starter.join(timeout=5)
+        assert result
+        assert manager.readers["a"].origin >= started
+    finally:
+        release.set()
+        if starter:
+            starter.join(timeout=5)
+        manager.stop()
+
+
 @pytest.mark.parametrize("overlapping", [True, False])
 def test_runtime_combines_views_or_sums_doors_with_one_baseline(tmp_path, overlapping):
     from traftrac.config import CountingConfig
@@ -162,6 +203,7 @@ def test_runtime_combines_views_or_sums_doors_with_one_baseline(tmp_path, overla
         wait_for(lambda: manager.ready and all(r.latest() for r in manager.readers.values()))
         session = manager.start_count("Test", 3)
         wait_for(lambda: not manager.count, timeout=10)
+        wait_for(lambda: not manager.snapshot()["saving"], timeout=60)
         saved = manager.store.get(session)
         assert saved["inflow"] == (1 if overlapping else 2)
         assert saved["inside"] == (4 if overlapping else 5)

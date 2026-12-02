@@ -18,3 +18,6 @@ work/
 *.pt
 .env
 camera-config.json
+service-settings.json
+clips/
+exports/

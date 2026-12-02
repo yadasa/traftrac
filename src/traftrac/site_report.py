@@ -66,6 +66,8 @@ def render_report(data):
         issues.append("The estimate fell below zero. Review the starting count and crossings.")
     if data["status"] == "interrupted":
         issues.append("The count was interrupted.")
+    if data["status"] == "stopped":
+        issues.append("Counting stopped before the recording ended.")
     if data["coverage"]:
         issues.append("Camera coverage or processing gaps were recorded; see the table below.")
     if not data["configuration"].get("coverage_version"):
@@ -93,7 +95,12 @@ def render_report(data):
             "initial_inside": data["initial_inside"],
             "adjustment": format(data["adjustment"], "+d"),
             "adjustments": adjustments or '<tr><td colspan="4">No corrections</td></tr>',
-            "coverage": coverage or '<tr><td colspan="4">No issues recorded</td></tr>',
+            "coverage": coverage
+            or (
+                '<tr><td colspan="4">No issues recorded</td></tr>'
+                if data["configuration"].get("coverage_version")
+                else '<tr><td colspan="4">Coverage not recorded</td></tr>'
+            ),
             "plot": plot,
             "duration": duration,
         }

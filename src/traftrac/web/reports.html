@@ -1,10 +1,143 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>History · Traftrac</title><link rel="stylesheet" href="/static/style.css" /><link rel="stylesheet" href="/static/cameras.css" />
-<script type="module" src="/static/reports.js"></script></head><body>
-<a class="skip" href="#main">Skip to content</a><aside class="sidebar"><a href="/" class="wordmark"><span class="brand-symbol">↗</span><span>traftrac<small>THE GARDEN</small></span></a><a class="nav" href="/">Video</a><a class="nav" href="/cameras">Cameras &amp; doors</a><a class="nav active" href="/reports">History</a></aside>
-<main id="main"><header class="page-header"><h1>History</h1><button id="compare" class="button primary" disabled>Compare selected</button></header>
-<form id="filters" class="report-filters"><label class="field">Search<input id="search" type="search" /></label><label class="field">From<input id="from" type="date" /></label><label class="field">To<input id="to" type="date" /></label><label class="field">Source<select id="kind"><option value="">All sources</option><option value="site">Cameras</option><option value="video">Video</option></select></label><label class="field">Door<select id="door"><option value="">All doors</option></select></label><button type="reset" class="text-button">Clear filters</button></form>
-<p id="message" role="status"></p><div class="table-scroll"><table class="report-table"><caption class="sr-only">Saved counts</caption><thead><tr><th scope="col">Compare</th><th scope="col">Count</th><th scope="col">Date</th><th scope="col">In</th><th scope="col">Out</th><th scope="col">Peak</th><th scope="col">Status</th><th scope="col">Open</th></tr></thead><tbody id="rows"></tbody></table></div>
-<section id="comparison" class="timeline-card" hidden><div class="card-heading"><h2>Comparison</h2><label class="field">Chart<select id="measure"><option value="inside">Occupancy</option><option value="inflow">Arrivals per 5 minutes</option><option value="outflow">Departures per 5 minutes</option></select></label></div><svg id="comparisonChart" viewBox="0 0 1000 260" role="img" aria-label="Selected counts compared by minutes from start"></svg><p class="chart-caption">Minutes from start</p><div id="legend" class="report-legend"></div><div id="doorComparison" class="table-scroll"></div></section>
-</main></body></html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>History · Traftrac</title>
+    <link rel="stylesheet" href="/static/style.css" />
+    <link rel="stylesheet" href="/static/cameras.css" />
+    <script type="module" src="/static/reports.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <aside class="sidebar">
+      <a href="/" class="wordmark"
+        ><span class="brand-symbol">↗</span
+        ><span>traftrac<small>THE GARDEN</small></span></a
+      ><a class="nav" href="/">Video</a
+      ><a class="nav" href="/cameras">Cameras &amp; doors</a
+      ><a class="nav active" href="/reports">History</a>
+    </aside>
+    <main id="main">
+      <header class="page-header">
+        <h1>History</h1>
+        <div class="header-actions">
+          <button id="exports" class="button secondary">Exports</button
+          ><button id="compare" class="button primary" disabled>
+            Compare selected
+          </button>
+        </div>
+      </header>
+      <form id="filters" class="report-filters">
+        <label class="field">Search<input id="search" type="search" /></label
+        ><label class="field">From<input id="from" type="date" /></label
+        ><label class="field">To<input id="to" type="date" /></label
+        ><label class="field"
+          >Source<select id="kind">
+            <option value="">All sources</option>
+            <option value="site">Cameras</option>
+            <option value="video">Video</option>
+          </select></label
+        ><label class="field"
+          >Door<select id="door">
+            <option value="">All doors</option>
+          </select></label
+        ><button type="reset" class="text-button">Clear filters</button>
+      </form>
+      <p id="message" role="status"></p>
+      <div class="table-scroll">
+        <table class="report-table">
+          <caption class="sr-only">
+            Saved counts
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Compare</th>
+              <th scope="col">Count</th>
+              <th scope="col">Date</th>
+              <th scope="col">In</th>
+              <th scope="col">Out</th>
+              <th scope="col">Peak</th>
+              <th scope="col">Status</th>
+              <th scope="col">Open</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <section id="comparison" class="timeline-card" hidden>
+        <div class="card-heading">
+          <h2>Comparison</h2>
+          <label class="field"
+            >Chart<select id="measure">
+              <option value="inside">Occupancy</option>
+              <option value="inflow">Arrivals per 5 minutes</option>
+              <option value="outflow">Departures per 5 minutes</option>
+            </select></label
+          >
+        </div>
+        <svg
+          id="comparisonChart"
+          viewBox="0 0 1000 260"
+          role="img"
+          aria-label="Selected counts compared by minutes from start"
+        ></svg>
+        <p class="chart-caption">Minutes from start</p>
+        <div id="legend" class="report-legend"></div>
+        <div id="doorComparison" class="table-scroll"></div>
+      </section>
+    </main>
+    <dialog id="exportsDialog" aria-labelledby="exportsHeading">
+      <form id="exportsForm">
+        <div class="dialog-heading">
+          <h2 id="exportsHeading">Exports</h2>
+          <button
+            class="icon-button"
+            type="button"
+            id="closeExports"
+            aria-label="Close exports"
+          >
+            ×
+          </button>
+        </div>
+        <label class="check"
+          ><input id="scheduledExports" type="checkbox" />Scheduled
+          exports</label
+        >
+        <label class="field"
+          >Time<input id="exportTime" type="time" value="14:00" required
+        /></label>
+        <fieldset class="export-days">
+          <legend>Days</legend>
+          <label><input type="checkbox" value="0" />Mon</label
+          ><label><input type="checkbox" value="1" />Tue</label
+          ><label><input type="checkbox" value="2" />Wed</label
+          ><label><input type="checkbox" value="3" />Thu</label
+          ><label><input type="checkbox" value="4" />Fri</label
+          ><label><input type="checkbox" value="5" />Sat</label
+          ><label><input type="checkbox" value="6" checked />Sun</label>
+        </fieldset>
+        <label class="field"
+          >Reports from the last (hours)<input
+            id="exportHours"
+            type="number"
+            min="1"
+            max="168"
+            value="24"
+            required
+        /></label>
+        <p class="muted">
+          Exports finished camera counts to this computer. Uses local time;
+          Traftrac must be running.
+        </p>
+        <div class="dialog-actions">
+          <button class="button secondary" type="button" id="exportNow">
+            Export now</button
+          ><button class="button primary" type="submit">Save schedule</button>
+        </div>
+        <p id="exportMessage" role="status"></p>
+        <div id="exportRuns" class="export-runs"></div>
+      </form>
+    </dialog>
+  </body>
+</html>

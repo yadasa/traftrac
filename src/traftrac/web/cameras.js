@@ -8,17 +8,30 @@ let config,
   retry,
   drawingFrame = 0;
 const views = new Map();
+let services = { presets: [] };
+let configSaving = false, starting = false;
+let setupTesting = false;
+let noticeUntil = 0;
 let display;
-try { display = Dashboard.preferences(JSON.parse(localStorage.getItem("traftrac.dashboard") || "null")); }
-catch { display = Dashboard.preferences(null); }
+try {
+  display = Dashboard.preferences(
+    JSON.parse(localStorage.getItem("traftrac.dashboard") || "null"),
+  );
+} catch {
+  display = Dashboard.preferences(null);
+}
 function saveDisplay() {
-  try { localStorage.setItem("traftrac.dashboard", JSON.stringify(display)); } catch {}
+  try {
+    localStorage.setItem("traftrac.dashboard", JSON.stringify(display));
+  } catch {}
   applyDisplay();
 }
 function applyDisplay() {
   document.body.classList.toggle("operator-mode", display.operator);
   $("operatorMode").setAttribute("aria-pressed", String(display.operator));
-  $("operatorMode").textContent = display.operator ? "Exit operator mode" : "Operator mode";
+  $("operatorMode").textContent = display.operator
+    ? "Exit operator mode"
+    : "Operator mode";
   $("showLabels").checked = display.labels;
   $("leaveFocus").hidden = !display.focused;
   $("cameras").classList.toggle("has-focus", !!display.focused);
@@ -27,16 +40,24 @@ function applyDisplay() {
     if (!view) continue;
     $("cameras").append(view.card);
     view.card.hidden = !!display.focused && display.focused !== item.id;
-    view.focus.textContent = display.focused === item.id ? "All cameras" : "Focus";
-    view.focus.setAttribute("aria-pressed", String(display.focused === item.id));
+    view.focus.textContent =
+      display.focused === item.id ? "All cameras" : "Focus";
+    view.focus.setAttribute(
+      "aria-pressed",
+      String(display.focused === item.id),
+    );
   }
 }
 function moveView(cameraId, delta) {
-  const list = Dashboard.ordered(config.cameras, display.order).map(c => c.id);
-  const index = list.indexOf(cameraId), target = index + delta;
+  const list = Dashboard.ordered(config.cameras, display.order).map(
+    (c) => c.id,
+  );
+  const index = list.indexOf(cameraId),
+    target = index + delta;
   if (index < 0 || target < 0 || target >= list.length) return;
   [list[index], list[target]] = [list[target], list[index]];
-  display.order = list; saveDisplay();
+  display.order = list;
+  saveDisplay();
 }
 const clone = (value) => structuredClone(value);
 const id = (prefix) => `${prefix}_${crypto.randomUUID().slice(0, 8)}`;
@@ -61,10 +82,15 @@ async function api(path, body, method = "POST") {
   if (!response.ok) throw new Error(data.detail || "Request failed.");
   return data;
 }
-function notice(text = "", error = false) {
+function notice(text = "", error = false, automatic = false) {
+  if (automatic && performance.now() < noticeUntil) return;
+  if (!automatic) noticeUntil = error ? performance.now() + 8000 : 0;
   $("notice").textContent = text;
   $("notice").hidden = !text;
   $("notice").classList.toggle("error", error);
+}
+function liveNotice(text = "", error = false) {
+  notice(text, error, true);
 }
 function formError(id, error) {
   $(id).textContent = error?.message || "";
@@ -92,15 +118,26 @@ function defaultDoor(name = "Main entrance") {
   };
 }
 async function saveConfig(draft) {
-  config = await api("/api/site/config", draft, "PUT");
-  renderConfig();
-  notice();
+  if (configSaving) throw new Error("Camera settings are being saved.");
+  configSaving = true;
+  const controls = [...document.querySelectorAll('dialog[open] button, dialog[open] input, dialog[open] select')];
+  const disabled = controls.map(control => control.disabled);
+  controls.forEach(control => control.disabled = true);
+  if (latest.cameras) applyState(latest);
+  try {
+    config = await api("/api/site/config", draft, "PUT");
+    renderConfig(); notice();
+  } finally {
+    configSaving = false;
+    controls.forEach((control, index) => control.disabled = disabled[index]);
+    if (latest.cameras) applyState(latest);
+  }
 }
-function drawGate(ctx, a, b, reverse, w, h) {
+function drawGate(ctx, a, b, reverse, w, h, color = "#dceab8") {
   const A = [a[0] * w, a[1] * h],
     B = [b[0] * w, b[1] * h];
-  ctx.strokeStyle = "#dceab8";
-  ctx.fillStyle = "#dceab8";
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(...A);
@@ -141,6 +178,16 @@ function renderConfig() {
   $("cameras").replaceChildren();
   $("doors").replaceChildren();
   $("emptyCameras").hidden = !!config.cameras.length;
+  const setupSelection = $("setupCamera").value;
+  $("setupCamera").replaceChildren(
+    ...config.cameras.map((camera) => {
+      const option = element("option", "", camera.name);
+      option.value = camera.id;
+      return option;
+    }),
+  );
+  if (config.cameras.some((c) => c.id === setupSelection))
+    $("setupCamera").value = setupSelection;
   for (const door of config.doors) {
     const card = element("article", "door-card"),
       header = element("header"),
@@ -160,6 +207,11 @@ function renderConfig() {
     floor.id = `door_floor_${door.id}`;
     if (door.mode !== "fused") floor.setAttribute("hidden", "");
     card.append(header, counts, mode, floor);
+    if (door.mode === "fused") {
+      const spread = element("p", "muted", "No matched points");
+      spread.id = `spread_${door.id}`;
+      card.append(spread);
+    }
     $("doors").append(card);
   }
   for (const camera of config.cameras) {
@@ -177,19 +229,25 @@ function renderConfig() {
       next = element("button", "text-button reorder", "→");
     previous.setAttribute("aria-label", `Move ${camera.name} earlier`);
     next.setAttribute("aria-label", `Move ${camera.name} later`);
+    previous.hidden = next.hidden = config.cameras.length < 2;
     previous.onclick = () => moveView(camera.id, -1);
     next.onclick = () => moveView(camera.id, 1);
     focus.setAttribute("aria-label", `Focus ${camera.name}`);
-    focus.onclick = () => { display.focused = display.focused === camera.id ? null : camera.id; saveDisplay(); };
+    focus.onclick = () => {
+      display.focused = display.focused === camera.id ? null : camera.id;
+      saveDisplay();
+    };
     cal.onclick = () => openCalibration(camera);
     edit.onclick = () => openCamera(camera);
-    cal.classList.add("setup-control"); edit.classList.add("setup-control");
+    cal.classList.add("setup-control");
+    edit.classList.add("setup-control");
     tools.append(previous, next, focus, cal, edit);
     header.append(label, tools);
     const picture = element("div", "camera-picture"),
       image = element("img"),
       canvas = element("canvas"),
       offline = element("div", "camera-offline", "Disconnected");
+    canvas.setAttribute("aria-hidden", "true");
     image.alt = camera.name;
     picture.append(image, canvas, offline);
     const footer = element("div", "camera-meta"),
@@ -215,11 +273,12 @@ function renderConfig() {
       source: null,
     });
   }
-  if (!config.cameras.some(c => c.id === display.focused)) display.focused = null;
+  if (!config.cameras.some((c) => c.id === display.focused))
+    display.focused = null;
   applyDisplay();
   if (latest.cameras) applyState(latest);
 }
-function drawFloor(svg, door, points) {
+function drawFloor(svg, door, points, observations = []) {
   svg.replaceChildren();
   const ns = "http://www.w3.org/2000/svg",
     add = (tag, attrs) => {
@@ -245,12 +304,26 @@ function drawFloor(svg, door, points) {
       fill: "#176740",
     });
   }
+  for (const point of observations) {
+    const index = config.cameras
+      .filter((c) => c.door_id === door.id)
+      .findIndex((c) => c.id === point.camera);
+    add("circle", {
+      cx: 8 + point.point[0] * 184,
+      cy: 8 + point.point[1] * 114,
+      r: 6 + index * 2,
+      fill: "none",
+      stroke: ["#35639b", "#9b3c2d", "#815190"][index % 3],
+      "stroke-width": 1.5,
+    });
+  }
 }
 let lastEvents = "",
   lastChart = 0;
 function applyState(data) {
   latest = data;
-  const clockOffset = performance.now()/1000 - data.server_time;
+  const busy = data.counting || data.saving || data.preparing || data.configuring || configSaving || starting;
+  const clockOffset = performance.now() / 1000 - data.server_time;
   for (const [key, value] of Object.entries({
     inside: data.inside,
     inflow: data.inflow,
@@ -259,31 +332,73 @@ function applyState(data) {
     $(key).textContent = value ?? 0;
   const online = data.cameras.filter((c) => c.status === "online").length;
   const enabled = config.cameras.filter((c) => c.enabled);
-  const playbackEnded = enabled.length > 0 && enabled.every((c) =>
-    c.kind === "recording" && data.cameras.some((v) => v.id === c.id && v.status === "ended"));
+  const playbackEnded =
+    enabled.length > 0 &&
+    enabled.every(
+      (c) =>
+        c.kind === "recording" &&
+        data.cameras.some((v) => v.id === c.id && v.status === "ended"),
+    );
   $("connection").textContent = data.running
-    ? playbackEnded ? "Playback finished" : `${online}/${enabled.length} online`
+    ? playbackEnded
+      ? "Playback finished"
+      : `${online}/${enabled.length} online`
     : "Disconnected";
   $("connection").classList.toggle("running", data.counting);
+  if (data.saving) $("connection").textContent = "Saving count…";
+  if (data.preparing || starting) $("connection").textContent = "Starting count…";
+  else if (data.configuring || configSaving) $("connection").textContent = "Updating cameras…";
   $("adjustCount").disabled = !data.counting;
+  $("setup").disabled = busy;
+  $("servicePreset").disabled = busy;
+  $("savePreset").disabled = busy;
+  $("setupConnect").disabled = data.running || busy;
+  $("setupAdd").disabled = busy;
+  $("setupCamera").disabled = busy;
+  $("syncViews").disabled = busy || !data.running;
+  $("setupCalibrate").disabled = busy || !data.running;
+  $("setupTest").disabled = busy || !data.running || !data.ready;
+  $("setupTest").hidden = data.counting;
+  $("setupFinish").hidden = !data.counting;
+  $("setupResult").textContent =
+    `${data.inflow || 0} in · ${data.outflow || 0} out`;
+  $("setupSources").textContent =
+    `${config.cameras.filter((c) => c.enabled).length} cameras configured`;
   $("adjustmentNote").hidden = !data.adjustment;
-  $("adjustmentNote").textContent = `Corrections: ${data.adjustment > 0 ? "+" : ""}${data.adjustment || 0}`;
-  if (data.counting && data.name) { $("countName").value = data.name; $("baseline").value = data.initial_inside; }
-  const healthItems = data.cameras.filter(c => config.cameras.some(v => v.id === c.id && v.enabled));
-  const healthSignature = healthItems.map(c => `${c.id}:${Dashboard.health(c, data.running).text}`).join();
+  $("adjustmentNote").textContent =
+    `Corrections: ${data.adjustment > 0 ? "+" : ""}${data.adjustment || 0}`;
+  if (data.counting && data.name) {
+    $("countName").value = data.name;
+    $("baseline").value = data.initial_inside;
+  }
+  const healthItems = data.cameras.filter((c) =>
+    config.cameras.some((v) => v.id === c.id && v.enabled),
+  );
+  const healthSignature = healthItems
+    .map((c) => `${c.id}:${Dashboard.health(c, data.running).text}`)
+    .join();
   if ($("healthBar").dataset.signature !== healthSignature) {
     $("healthBar").dataset.signature = healthSignature;
-    $("healthBar").replaceChildren(...healthItems.map(c => {
-      const h = Dashboard.health(c, data.running), item = element("span", `health-item ${h.level}`, `${c.name}: ${h.text}`);
-      return item;
-    }));
+    $("healthBar").replaceChildren(
+      ...healthItems.map((c) => {
+        const h = Dashboard.health(c, data.running),
+          item = element(
+            "span",
+            `health-item ${h.level}`,
+            `${c.name}: ${h.text}`,
+          );
+        return item;
+      }),
+    );
   }
   $("connect").hidden = data.running;
   $("disconnect").hidden = !data.running;
   $("start").hidden = data.counting;
   $("stop").hidden = !data.counting;
-  $("start").disabled = !data.running || !data.ready || (!online && !playbackEnded);
-  for (const button of $("doors").querySelectorAll("button")) button.disabled = data.counting;
+  $("start").disabled =
+    busy || !data.running || !data.ready || (!online && !playbackEnded);
+  for (const button of $("doors").querySelectorAll("button"))
+    button.disabled = busy;
   for (const field of [
     "baseline",
     "countName",
@@ -291,7 +406,7 @@ function applyState(data) {
     "addDoor",
     "settings",
   ])
-    $(field).disabled = data.counting;
+    $(field).disabled = busy;
   for (const camera of data.cameras) {
     const view = views.get(camera.id);
     if (!view) continue;
@@ -300,14 +415,19 @@ function applyState(data) {
     view.status.textContent = camera.status;
     view.status.classList.toggle("online", isOnline);
     view.offline.hidden = isOnline || camera.status === "ended";
-    view.offline.textContent = camera.status === "stopped" ? "Disconnected" : camera.error || camera.status;
-    view.stats.textContent = data.running && camera.tracking_fps
-      ? `${(camera.capture_fps || camera.source_fps)?.toFixed(0) || "—"} fps capture · ${camera.tracking_fps.toFixed(1)} tracking · ${camera.inference_ms} ms`
-      : view.camera.enabled
-        ? ""
-        : "Disabled";
-    view.cal.disabled = data.counting || (!isOnline && camera.status !== "ended");
-    view.edit.disabled = data.counting;
+    view.offline.textContent =
+      camera.status === "stopped"
+        ? "Disconnected"
+        : camera.error || camera.status;
+    view.stats.textContent =
+      data.running && camera.tracking_fps
+        ? `${(camera.capture_fps || camera.source_fps)?.toFixed(0) || "—"} fps capture · ${camera.tracking_fps.toFixed(1)} tracking · ${camera.inference_ms} ms`
+        : view.camera.enabled
+          ? ""
+          : "Disabled";
+    view.cal.disabled =
+      busy || (!isOnline && camera.status !== "ended");
+    view.edit.disabled = busy;
     if (data.running && !view.image.getAttribute("src"))
       view.image.src = `/api/site/cameras/${camera.id}/preview?t=${Date.now()}`;
     if (!data.running) view.image.removeAttribute("src");
@@ -322,25 +442,50 @@ function applyState(data) {
     if (row) row.textContent = `${door.inflow} in · ${door.outflow} out`;
     const spec = config.doors.find((d) => d.id === door.id),
       floor = $(`door_floor_${door.id}`);
-    if (floor && spec) drawFloor(floor, spec, data.floor_tracks?.[door.id]);
+    if (floor && spec)
+      drawFloor(
+        floor,
+        spec,
+        data.floor_tracks?.[door.id],
+        data.floor_observations?.[door.id],
+      );
+    const spread = $(`spread_${door.id}`),
+      value = data.alignment_spread?.[door.id];
+    if (spread)
+      spread.textContent =
+        value == null
+          ? "No matched points"
+          : `Matched point spread: ${value.toFixed(2)} m`;
   }
-  if (data.error) notice(data.error, true);
+  if (data.storage_error) liveNotice(data.storage_error, true);
+  else if (data.error) liveNotice(data.error, true);
+  else if (data.preparing || starting) liveNotice("Starting count…");
+  else if (data.configuring || configSaving) liveNotice("Updating cameras…");
   else if (data.inside < 0)
-    notice(
+    liveNotice(
       "Estimate below zero. Check the starting count and door directions.",
       true,
     );
   else if (data.running && data.cameras.some((c) => c.status === "connecting"))
-    notice("Connecting cameras…");
-  else if (data.counting && data.seconds > 3 && data.cameras.some((c) =>
-    c.status === "online" && c.tracking_fps > 0 && c.tracking_fps < 5))
-    notice("Tracking is slow. Reduce cameras or use the fast model.");
+    liveNotice("Connecting cameras…");
   else if (
-    data.running && !playbackEnded &&
+    data.counting &&
+    data.seconds > 3 &&
+    data.cameras.some(
+      (c) => c.status === "online" && c.tracking_fps > 0 && c.tracking_fps < 5,
+    )
+  )
+    liveNotice("Tracking is slow. Reduce cameras or use the fast model.");
+  else if (
+    data.running &&
+    !playbackEnded &&
     online < config.cameras.filter((c) => c.enabled).length
   )
-    notice("Some cameras are offline. Coverage is incomplete.");
-  else notice();
+    liveNotice("Some cameras are offline. Coverage is incomplete.");
+  else if (data.clip_error) liveNotice(data.clip_error);
+  else if (data.storage_delay_ms > 2000)
+    liveNotice(`${data.pending_events} crossings awaiting storage.`);
+  else liveNotice();
   const signature = data.events.map((e) => e.id).join();
   if (signature !== lastEvents) {
     lastEvents = signature;
@@ -356,6 +501,11 @@ function applyState(data) {
         element("span", "", door?.name || event.door_id),
         element("time", "", timeLabel(event.seconds)),
       );
+      const review = element("a", "", "Review");
+      review.href = `/review?session=${data.session_id}&event=${event.id}`;
+      review.target = "_blank";
+      review.rel = "noopener";
+      li.append(review);
       $("events").append(li);
     }
   }
@@ -368,7 +518,8 @@ function applyState(data) {
   if (data.session_id) {
     $("report").href = `/api/site/sessions/${data.session_id}/report`;
     $("csv").href = `/api/site/sessions/${data.session_id}/events.csv`;
-    $("timelineCsv").href = `/api/site/sessions/${data.session_id}/export/timeline.csv`;
+    $("timelineCsv").href =
+      `/api/site/sessions/${data.session_id}/export/timeline.csv`;
     $("bundle").href = `/api/site/sessions/${data.session_id}/bundle.zip`;
   }
 }
@@ -378,7 +529,10 @@ function drawTimeline(rows) {
   if (!rows?.length) return;
   const ns = "http://www.w3.org/2000/svg",
     duration = Math.max(10, latest.seconds || 0, rows.at(-1).seconds),
-    start = Math.max(0, duration - (Number($("chartWindow").value) || duration)),
+    start = Math.max(
+      0,
+      duration - (Number($("chartWindow").value) || duration),
+    ),
     minimum = Math.min(0, ...rows.map((r) => r.inside)),
     maximum = Math.max(1, ...rows.map((r) => r.inside)),
     x = (t) => 45 + ((Math.max(start, t) - start) / (duration - start)) * 930,
@@ -412,7 +566,8 @@ function drawTimeline(rows) {
       );
   }
   let path = `M${x(start)} ${y(Dashboard.atTime(rows, start).inside)}`;
-  for (const row of rows.filter(r => r.seconds >= start)) path += `H${x(row.seconds)}V${y(row.inside)}`;
+  for (const row of rows.filter((r) => r.seconds >= start))
+    path += `H${x(row.seconds)}V${y(row.inside)}`;
   path += `H${x(duration)}`;
   add("path", {
     d: path,
@@ -438,15 +593,24 @@ function drawTimeline(rows) {
 }
 function inspectTime(seconds) {
   const row = Dashboard.atTime(latest.timeline || [], seconds);
-  $("chartReading").textContent = `${timeLabel(seconds)} · ${row?.inside ?? 0} inside · ${row?.inflow ?? 0} in · ${row?.outflow ?? 0} out`;
+  $("chartReading").textContent =
+    `${timeLabel(seconds)} · ${row?.inside ?? 0} inside · ${row?.inflow ?? 0} in · ${row?.outflow ?? 0} out`;
 }
-$("chartCursor").oninput = event => inspectTime(Number(event.target.value));
+$("chartCursor").oninput = (event) => inspectTime(Number(event.target.value));
 $("chartWindow").onchange = () => drawTimeline(latest.timeline);
-$("timeline").onpointermove = event => {
-  const r = event.currentTarget.getBoundingClientRect(), end = Math.max(10, latest.seconds || 0),
+$("timeline").onpointermove = (event) => {
+  const r = event.currentTarget.getBoundingClientRect(),
+    end = Math.max(10, latest.seconds || 0),
     start = Math.max(0, end - (Number($("chartWindow").value) || end));
-  const seconds = start + Math.max(0, Math.min(1, ((event.clientX-r.left)/r.width*1000-45)/930))*(end-start);
-  $("chartCursor").value = Math.round(seconds); inspectTime(seconds);
+  const seconds =
+    start +
+    Math.max(
+      0,
+      Math.min(1, (((event.clientX - r.left) / r.width) * 1000 - 45) / 930),
+    ) *
+      (end - start);
+  $("chartCursor").value = Math.round(seconds);
+  inspectTime(seconds);
 };
 function animate() {
   for (const view of views.values()) {
@@ -484,7 +648,7 @@ function animate() {
         rect.h,
       );
     for (const person of view.motion.at(
-      performance.now() / 1000 - view.offset - view.camera.latency_ms/1000,
+      performance.now() / 1000 - view.offset - view.camera.latency_ms / 1000,
     )) {
       const [x1, y1, x2, y2] = person.box,
         x = x1 * rect.w,
@@ -525,10 +689,13 @@ function modalSources() {
     ["networkFields", "network"],
     ["recordingFields", "recording"],
   ])
-    $(name).hidden = kind !== value;
+    { $(name).hidden = kind !== value; for (const input of $(name).querySelectorAll("input,select")) input.disabled = kind !== value; }
 }
 function openCamera(camera = null) {
-  if (!config.doors.length) { config.doors.push(defaultDoor()); renderConfig(); }
+  if (!config.doors.length) {
+    config.doors.push(defaultDoor());
+    renderConfig();
+  }
   cameraEdit = camera
     ? clone(camera)
     : {
@@ -573,7 +740,75 @@ function openCamera(camera = null) {
   modalSources();
   formError("cameraError");
   $("cameraDialog").showModal();
+  loadUsbDevices();
 }
+async function loadUsbDevices() {
+  $("usbCamera").replaceChildren(element("option", "", "Enter index manually"));
+  $("usbCamera").firstElementChild.value = "";
+  try {
+    const cameras = await api("/api/devices/usb");
+    for (const camera of cameras) {
+      const option = element("option", "", camera.name);
+      option.value = String(camera.index);
+      option.dataset.path = camera.path;
+      $("usbCamera").append(option);
+    }
+    const saved = [...$("usbCamera").options].find((o) =>
+      cameraEdit.device_path
+        ? o.dataset.path === cameraEdit.device_path
+        : o.value === String(cameraEdit.device),
+    );
+    if (saved) $("usbCamera").value = saved.value;
+    else if (cameraEdit.device_path) {
+      const option = element("option", "", `${cameraEdit.name} (disconnected)`);
+      option.value = String(cameraEdit.device);
+      option.dataset.path = cameraEdit.device_path;
+      $("usbCamera").append(option);
+      $("usbCamera").value = option.value;
+    }
+  } catch {
+    /* The numeric device index remains available. */
+  }
+}
+$("usbCamera").onchange = () => {
+  if ($("usbCamera").value !== "") {
+    $("usbDevice").value = $("usbCamera").value;
+    if (/^Camera \d+$/.test($("cameraName").value))
+      $("cameraName").value = $("usbCamera").selectedOptions[0].textContent;
+  }
+};
+$("usbDevice").oninput = () => {
+  $("usbCamera").value = "";
+};
+$("discoverCameras").onclick = async () => {
+  const button = $("discoverCameras");
+  button.disabled = true;
+  $("discoveredCameras").textContent = "Searching…";
+  try {
+    const devices = await api("/api/devices/network", {});
+    $("discoveredCameras").replaceChildren();
+    if (!devices.length)
+      $("discoveredCameras").textContent = "No ONVIF devices found.";
+    for (const device of devices) {
+      const use = element(
+        "button",
+        "button secondary",
+        `${device.name} · ${device.address}`,
+      );
+      use.type = "button";
+      use.onclick = () => {
+        $("cameraName").value = device.name;
+        $("streamUrl").placeholder = `Stream URL for ${device.address}`;
+        $("streamUrl").focus();
+      };
+      $("discoveredCameras").append(use);
+    }
+  } catch (error) {
+    formError("cameraError", error);
+  } finally {
+    button.disabled = false;
+  }
+};
 $("cameraKind").onchange = modalSources;
 $("testVideo").onclick = async () => {
   const button = $("testVideo");
@@ -601,7 +836,11 @@ $("cameraForm").onsubmit = async (event) => {
         name: $("cameraName").value.trim(),
         door_id: $("cameraDoor").value,
         kind: $("cameraKind").value,
-        device: Number($("usbDevice").value),
+        device: $("cameraKind").value === "usb" ? Number($("usbDevice").value) : 0,
+        device_path:
+          $("cameraKind").value === "usb" && $("usbCamera").value !== ""
+            ? $("usbCamera").selectedOptions[0]?.dataset.path || ""
+            : "",
         url: $("streamUrl").value.trim(),
         username: $("cameraUser").value,
         password: $("cameraPassword").value,
@@ -653,6 +892,8 @@ function doorMode() {
   const combined = $("doorMode").value === "fused";
   $("floorFields").hidden = !combined;
   $("primaryField").hidden = combined;
+  $("doorPrimary").disabled = combined;
+  for (const input of $("floorFields").querySelectorAll("input")) input.disabled = !combined;
   drawFloorLine();
 }
 function openDoor(door = null) {
@@ -679,6 +920,7 @@ function openDoor(door = null) {
   formError("doorError");
   $("doorDialog").showModal();
   doorMode();
+  floorInputs();
 }
 $("doorMode").onchange = doorMode;
 function drawFloorLine() {
@@ -695,6 +937,7 @@ function drawFloorLine() {
     doorEdit.reverse,
     c.width,
     c.height,
+    "#176740",
   );
   ctx.fillStyle = "#17221b";
   ctx.font = "18px Arial";
@@ -707,6 +950,16 @@ function drawFloorLine() {
     ctx.fillText(label, x, y);
 }
 let floorDrag = null;
+let floorCoordinatesValid = true;
+function floorInputs() {
+  floorCoordinatesValid = true;
+  for (const input of $("floorCoordinates").querySelectorAll("input")) input.value = doorEdit[input.dataset.end][Number(input.dataset.axis)];
+}
+for (const input of $("floorCoordinates").querySelectorAll("input")) input.oninput = () => {
+  const inputs=[...$("floorCoordinates").querySelectorAll("input")];
+  floorCoordinatesValid=inputs.every(e=>e.value!=="" && Number.isFinite(Number(e.value)) && Number(e.value)>=0 && Number(e.value)<=1);
+  if (floorCoordinatesValid) { for (const item of inputs) doorEdit[item.dataset.end][Number(item.dataset.axis)] = Number(item.value); drawFloorLine(); }
+};
 $("floorLine").onpointerdown = (event) => {
   const r = event.target.getBoundingClientRect(),
     p = [
@@ -731,7 +984,8 @@ $("floorLine").onpointermove = (event) => {
   ];
   drawFloorLine();
 };
-$("floorLine").onpointerup = () => (floorDrag = null);
+$("floorLine").onpointerup = () => { floorDrag = null; floorInputs(); };
+$("floorLine").onpointercancel = () => { floorDrag = null; };
 $("reverseFloor").onclick = () => {
   doorEdit.reverse = !doorEdit.reverse;
   drawFloorLine();
@@ -739,6 +993,7 @@ $("reverseFloor").onclick = () => {
 $("doorForm").onsubmit = async (event) => {
   event.preventDefault();
   try {
+    if ($("doorMode").value === "fused" && !floorCoordinatesValid) throw new Error("Enter line coordinates between 0 and 1.");
     const draft = clone(config),
       door = {
         ...doorEdit,
@@ -800,7 +1055,51 @@ function setCalibrationMode(mode) {
   $("floorReference").hidden = mode !== "floor";
   $("reverseCalibration").hidden = mode !== "line";
   formError("calibrationError");
+  coordinateInputs();
   drawCalibration();
+}
+function coordinateInputs() {
+  calibration.coordinatesValid = true;
+  const container = $("calibrationCoordinates"),
+    count = calibration.mode === "floor" ? 4 : 2;
+  container.replaceChildren();
+  for (let i = 0; i < count; i++)
+    for (let axis = 0; axis < 2; axis++) {
+      const label = element(
+          "label",
+          "field",
+          `Point ${i + 1} ${axis ? "Y" : "X"}`,
+        ),
+        input = element("input");
+      input.type = "number";
+      input.min = 0;
+      input.max = 1;
+      input.step = "0.001";
+      input.value = calibration.points[i]?.[axis] ?? "";
+      input.dataset.point = i;
+      input.dataset.axis = axis;
+      input.oninput = () => {
+        const inputs = [...container.querySelectorAll("input")];
+        calibration.coordinatesValid = inputs.every(
+          (e) =>
+            e.value !== "" &&
+            Number.isFinite(Number(e.value)) &&
+            Number(e.value) >= 0 &&
+            Number(e.value) <= 1,
+        );
+        if (calibration.coordinatesValid) {
+          calibration.points = Array.from({ length: count }, (_, j) =>
+            inputs
+              .filter((e) => Number(e.dataset.point) === j)
+              .map((e) => Number(e.value)),
+          );
+          drawCalibration();
+          formError("calibrationError");
+        }
+      };
+      label.append(input);
+      container.append(label);
+    }
 }
 function openCalibration(camera) {
   calibration = { camera: clone(camera), mode: "line", points: [], drag: null };
@@ -883,6 +1182,7 @@ function drawCalibration() {
   }
 }
 $("calibrationCanvas").onpointerdown = (event) => {
+  if (configSaving) return;
   const p = calibrationPoint(event),
     limit = calibration.mode === "floor" ? 4 : 2;
   if (calibration.points.length < limit) {
@@ -908,7 +1208,10 @@ $("calibrationCanvas").onpointermove = (event) => {
   drawCalibration();
 };
 $("calibrationCanvas").onpointerup = () => {
-  if (calibration) calibration.drag = null;
+  if (calibration) {
+    calibration.drag = null;
+    coordinateInputs();
+  }
 };
 for (const [key, mode] of [
   ["calLine", "line"],
@@ -924,6 +1227,7 @@ $("resetCalibration").onclick = () => {
           [0.85, 0.6],
         ]
       : [];
+  coordinateInputs();
   drawCalibration();
 };
 $("reverseCalibration").onclick = () => {
@@ -932,6 +1236,8 @@ $("reverseCalibration").onclick = () => {
 };
 $("saveCalibration").onclick = async () => {
   try {
+    if (calibration.coordinatesValid === false)
+      throw new Error("Enter coordinates between 0 and 1.");
     const draft = clone(config),
       camera = draft.cameras.find((c) => c.id === calibration.camera.id),
       p = calibration.points;
@@ -964,41 +1270,284 @@ $("settings").onclick = () => {
   $("siteModel").value = config.tracking.model;
   $("siteFps").value = config.target_fps;
   $("siteDevice").value = config.device;
+  $("reviewClips").checked = services.clips === true;
+  $("clipLimit").value = services.clip_limit_mb || 1024;
   formError("settingsError");
   $("siteSettings").showModal();
 };
 $("siteSettingsForm").onsubmit = async (event) => {
   event.preventDefault();
+  const button = event.submitter; button.disabled = true;
   try {
     const draft = clone(config);
     draft.tracking.model = $("siteModel").value;
     draft.target_fps = Number($("siteFps").value);
     draft.device = $("siteDevice").value;
     await saveConfig(draft);
+    services = await api(
+      "/api/services/settings",
+      {
+        clips: $("reviewClips").checked,
+        clip_limit_mb: Number($("clipLimit").value),
+      },
+      "PUT",
+    );
     $("siteSettings").close();
   } catch (error) {
     formError("settingsError", error);
+  } finally {
+    button.disabled = false;
   }
 };
 $("addCamera").onclick = () => openCamera();
+async function loadServices() {
+  services = await api("/api/services");
+  const selected = $("servicePreset").value;
+  $("servicePreset").replaceChildren(element("option", "", "Custom count"));
+  $("servicePreset").firstElementChild.value = "";
+  for (const preset of services.presets) {
+    const option = element("option", "", `${preset.name} · ${preset.time}`);
+    option.value = preset.id;
+    $("servicePreset").append(option);
+  }
+  $("servicePreset").value = selected;
+}
+$("servicePreset").onchange = async () => {
+  const preset = services.presets.find(
+    (p) => p.id === $("servicePreset").value,
+  );
+  if (!preset) return;
+  try {
+    const draft = clone(config);
+    for (const camera of draft.cameras)
+      camera.enabled = preset.cameras.includes(camera.id);
+    for (const door of draft.doors) {
+      const enabled = draft.cameras.filter(
+        (c) => c.enabled && c.door_id === door.id,
+      );
+      if (!enabled.length)
+        throw new Error(`Choose an enabled camera for ${door.name}.`);
+      if (!enabled.some((c) => c.id === door.primary_camera))
+        door.primary_camera = enabled[0].id;
+    }
+    await saveConfig(draft);
+    $("countName").value = preset.name;
+    $("baseline").value = preset.initial_inside;
+  } catch (error) {
+    notice(error.message, true);
+  }
+};
+$("savePreset").onclick = () => {
+  $("presetName").value = $("countName").value;
+  formError("presetError");
+  $("presetDialog").showModal();
+};
+$("presetForm").onsubmit = async (event) => {
+  event.preventDefault();
+  const button = event.submitter;
+  button.disabled = true;
+  try {
+    await api("/api/services/presets", {
+      name: $("presetName").value,
+      time: $("presetTime").value,
+      initial_inside: Number($("baseline").value),
+      cameras: config.cameras.filter((c) => c.enabled).map((c) => c.id),
+    });
+    await loadServices();
+    $("presetDialog").close();
+  } catch (error) {
+    formError("presetError", error);
+  } finally {
+    button.disabled = false;
+  }
+};
+$("setup").onclick = () => {
+  formError("setupError");
+  $("setupDialog").showModal();
+};
+$("setupAdd").onclick = () => openCamera();
+$("setupConnect").onclick = async () => {
+  $("setupConnect").disabled = true;
+  try { await api("/api/site/start", {}); formError("setupError"); }
+  catch(error) { formError("setupError", error); }
+  finally { if (latest.cameras) applyState(latest); }
+};
+$("setupCalibrate").onclick = () => {
+  const camera = config.cameras.find((c) => c.id === $("setupCamera").value);
+  if (camera) openCalibration(camera);
+};
+$("setupTest").onclick = async () => {
+  if (starting) return;
+  starting = true;
+  $("servicePreset").value = "";
+  if (latest.cameras) applyState(latest);
+  try {
+    await api("/api/site/count/start", {
+      name: "Setup test",
+      initial_inside: 0,
+    });
+    setupTesting = true;
+  } catch (error) {
+    formError("setupError", error);
+  } finally {
+    starting = false;
+    if (latest.cameras) applyState(latest);
+  }
+};
+async function finishSetup() {
+  try { await api("/api/site/count/stop", {}); setupTesting = false; return true; }
+  catch(error) { formError("setupError", error); return false; }
+}
+$("setupFinish").onclick = finishSetup;
+$("setupDialog").addEventListener("cancel", event => {
+  if (setupTesting && latest.counting) { event.preventDefault(); finishSetup().then(done => { if(done) $("setupDialog").close(); }); }
+});
+$("setupDialog").addEventListener("close", () => { setupTesting = false; });
+for (const key of ["countName", "baseline"]) $(key).addEventListener("input", () => { $("servicePreset").value = ""; });
+let syncImages = [], syncGeneration = 0;
+function syncCards() {
+  syncGeneration++;
+  for (const url of syncImages) URL.revokeObjectURL(url);
+  syncImages = [];
+  $("syncCameras").replaceChildren();
+  for (const camera of config.cameras.filter(
+    (c) => c.enabled && c.door_id === $("syncDoor").value,
+  )) {
+    const card = element("div"),
+      name = element("h3", "", camera.name),
+      image = element("img"),
+      label = element("label", "field", "Stream delay (ms)"),
+      input = element("input");
+    image.alt = camera.name;
+    image.src = `/api/site/cameras/${camera.id}/frame`;
+    image.dataset.camera = camera.id;
+    input.type = "number";
+    input.min = 0;
+    input.max = 5000;
+    input.step = 10;
+    input.value = camera.latency_ms;
+    input.dataset.camera = camera.id;
+    label.append(input);
+    card.append(name, image, label);
+    $("syncCameras").append(card);
+  }
+}
+$("syncViews").onclick = () => {
+  $("syncDoor").replaceChildren(
+    ...config.doors.map((d) => {
+      const e = element("option", "", d.name);
+      e.value = d.id;
+      return e;
+    }),
+  );
+  formError("syncError");
+  syncCards();
+  $("syncDialog").showModal();
+};
+$("syncDoor").onchange = syncCards;
+$("syncDialog").addEventListener("close", () => {
+  syncGeneration++;
+  for (const url of syncImages) URL.revokeObjectURL(url);
+  syncImages = [];
+});
+$("freezeViews").onclick = async () => {
+  const button = $("freezeViews");
+  const generation = ++syncGeneration;
+  button.disabled = true;
+  try {
+    const inputs = [...$("syncCameras").querySelectorAll("input")],
+      state = await api("/api/site/state"),
+      delay = Math.max(0, ...inputs.map((e) => Number(e.value))),
+      reference = state.server_time - delay / 1000 - 0.4;
+    const results = await Promise.allSettled(
+      inputs.map(async (input) => {
+        const camera = config.cameras.find(
+            (c) => c.id === input.dataset.camera,
+          ),
+          at = reference + (Number(input.value) - camera.latency_ms) / 1000;
+        const response = await fetch(
+          `/api/site/cameras/${camera.id}/frame?at=${at}`,
+        );
+        if (!response.ok)
+          throw new Error("Frames unavailable. Freeze the views again.");
+        return {
+          camera: camera.id,
+          url: URL.createObjectURL(await response.blob()),
+        };
+      }),
+    );
+    const loaded = results.filter(result => result.status === "fulfilled").map(result => result.value);
+    if (generation !== syncGeneration || !$("syncDialog").open || results.some(result => result.status === "rejected")) {
+      for (const value of loaded) URL.revokeObjectURL(value.url);
+      if (generation !== syncGeneration || !$("syncDialog").open) return;
+      throw new Error("Frames unavailable. Freeze the views again.");
+    }
+    for (const url of syncImages) URL.revokeObjectURL(url);
+    syncImages = loaded.map((e) => e.url);
+    for (const value of loaded)
+      $("syncCameras").querySelector(`img[data-camera="${value.camera}"]`).src =
+        value.url;
+    formError("syncError");
+  } catch (error) {
+    if (generation === syncGeneration && $("syncDialog").open) formError("syncError", error);
+  } finally {
+    button.disabled = false;
+  }
+};
+$("saveDelays").onclick = async () => {
+  try {
+    const draft = clone(config);
+    for (const input of $("syncCameras").querySelectorAll("input"))
+      draft.cameras.find((c) => c.id === input.dataset.camera).latency_ms =
+        Number(input.value);
+    await saveConfig(draft);
+    $("syncDialog").close();
+  } catch (error) {
+    formError("syncError", error);
+  }
+};
 let correctionId;
 $("adjustCount").onclick = () => {
   correctionId = crypto.randomUUID();
-  $("adjustDelta").value = 1; $("adjustReason").value = "";
-  formError("adjustError"); $("adjustDialog").showModal();
+  $("adjustDelta").value = 1;
+  $("adjustReason").value = "";
+  formError("adjustError");
+  $("adjustDialog").showModal();
 };
-$("adjustForm").onsubmit = async event => {
-  event.preventDefault(); const button = event.submitter; button.disabled = true;
+$("adjustForm").onsubmit = async (event) => {
+  event.preventDefault();
+  const button = event.submitter;
+  button.disabled = true;
   try {
-    await api("/api/site/count/adjust", {id:correctionId, delta:Number($("adjustDelta").value), reason:$("adjustReason").value});
+    await api("/api/site/count/adjust", {
+      id: correctionId,
+      delta: Number($("adjustDelta").value),
+      reason: $("adjustReason").value,
+    });
     $("adjustDialog").close();
-  } catch (error) { formError("adjustError", error); }
-  finally { button.disabled = false; }
+  } catch (error) {
+    formError("adjustError", error);
+  } finally {
+    button.disabled = false;
+  }
 };
-$("operatorMode").onclick = () => { display.operator = !display.operator; saveDisplay(); };
-$("showLabels").onchange = event => { display.labels = event.target.checked; saveDisplay(); };
-$("leaveFocus").onclick = () => { display.focused = null; saveDisplay(); };
-$("resetLayout").onclick = () => { display.order = []; display.focused = null; saveDisplay(); };
+$("operatorMode").onclick = () => {
+  display.operator = !display.operator;
+  saveDisplay();
+};
+$("showLabels").onchange = (event) => {
+  display.labels = event.target.checked;
+  saveDisplay();
+};
+$("leaveFocus").onclick = () => {
+  display.focused = null;
+  saveDisplay();
+};
+$("resetLayout").onclick = () => {
+  display.order = [];
+  display.focused = null;
+  saveDisplay();
+};
 $("addDoor").onclick = () => openDoor();
 for (const [key, path] of [
   ["connect", "/api/site/start"],
@@ -1018,8 +1567,11 @@ for (const [key, path] of [
     }
   };
 $("start").onclick = async () => {
+  if (starting) return;
+  starting = true;
   const button = $("start");
   button.disabled = true;
+  if (latest.cameras) applyState(latest);
   try {
     await api("/api/site/count/start", {
       name: $("countName").value,
@@ -1029,12 +1581,43 @@ $("start").onclick = async () => {
   } catch (error) {
     notice(error.message, true);
   } finally {
-    button.disabled = false;
+    starting = false;
+    if (latest.cameras) applyState(latest);
   }
 };
-$("history").onclick = () => { location.href = "/reports"; };
+$("history").onclick = () => {
+  location.href = "/reports";
+};
 for (const button of document.querySelectorAll("[data-close]"))
-  button.onclick = () => $(button.dataset.close).close();
+  button.onclick = async () => {
+    if (button.dataset.close === "setupDialog" && setupTesting && latest.counting && !await finishSetup()) return;
+    $(button.dataset.close).close();
+  };
+for (const list of document.querySelectorAll('[role="tablist"]')) {
+  const tabs = [...list.querySelectorAll('[role="tab"]')];
+  const refresh = () =>
+    tabs.forEach(
+      (tab) =>
+        (tab.tabIndex = tab.getAttribute("aria-selected") === "true" ? 0 : -1),
+    );
+  refresh();
+  list.addEventListener("click", refresh);
+  list.addEventListener("keydown", (event) => {
+    const index = tabs.indexOf(document.activeElement);
+    if (index < 0) return;
+    let next;
+    if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
+    else if (event.key === "ArrowLeft")
+      next = (index + tabs.length - 1) % tabs.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = tabs.length - 1;
+    else return;
+    event.preventDefault();
+    tabs[next].click();
+    tabs[next].focus();
+    refresh();
+  });
+}
 window.addEventListener("resize", () => {
   if (calibration) drawCalibration();
 });
@@ -1048,6 +1631,7 @@ try {
   renderConfig();
   connectState();
   animate();
+  loadServices().catch(() => {});
 } catch (error) {
   notice(error.message, true);
 }

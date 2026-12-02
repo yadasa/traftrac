@@ -25,7 +25,16 @@
         <h1>Cameras</h1>
         <div class="header-actions">
           <span class="status" id="connection">Disconnected</span
-          ><button class="button secondary" id="operatorMode" aria-pressed="false">Operator mode</button
+          ><button
+            class="button secondary"
+            id="operatorMode"
+            aria-pressed="false"
+          >
+            Operator mode</button
+          ><button class="button secondary setup-control" id="setup">
+            Setup</button
+          ><button class="button secondary setup-control" id="syncViews">
+            Check views</button
           ><button class="button secondary" id="settings">Settings</button
           ><button class="button primary" id="addCamera">Add camera</button>
         </div>
@@ -45,11 +54,18 @@
       <div class="notice" id="notice" role="status" hidden></div>
       <div id="healthBar" class="health-bar" aria-label="Camera health"></div>
       <div class="view-options">
-        <label class="check"><input id="showLabels" type="checkbox" checked />Track numbers</label>
+        <label class="check"
+          ><input id="showLabels" type="checkbox" checked />Track numbers</label
+        >
         <button class="text-button" id="resetLayout">Reset layout</button>
         <button class="text-button" id="leaveFocus" hidden>All cameras</button>
       </div>
       <section class="site-toolbar">
+        <label class="field setup-control"
+          >Service<select id="servicePreset">
+            <option value="">Custom count</option>
+          </select></label
+        >
         <label class="field"
           >Name<input
             id="countName"
@@ -70,7 +86,12 @@
           ><button class="button primary" id="start" disabled>
             Start count</button
           ><button class="button secondary" id="stop" hidden>Stop count</button>
-          <button class="button secondary" id="adjustCount" disabled>Correct count</button>
+          <button class="button secondary" id="adjustCount" disabled>
+            Correct count
+          </button>
+          <button class="text-button setup-control" id="savePreset">
+            Save service
+          </button>
         </div>
       </section>
       <div id="cameras" class="camera-grid"></div>
@@ -96,9 +117,26 @@
           aria-label="Combined occupancy over time"
         ></svg>
         <div class="timeline-tools">
-          <label class="field">View<select id="chartWindow"><option value="0">Whole count</option><option value="300">Last 5 minutes</option><option value="900">Last 15 minutes</option></select></label>
-          <label class="field">Time<input id="chartCursor" type="range" min="0" max="1" step="1" value="0" aria-label="Inspect occupancy at time" /></label>
-          <output id="chartReading" for="chartCursor" aria-live="off">00:00 · 0 inside</output>
+          <label class="field"
+            >View<select id="chartWindow">
+              <option value="0">Whole count</option>
+              <option value="300">Last 5 minutes</option>
+              <option value="900">Last 15 minutes</option>
+            </select></label
+          >
+          <label class="field"
+            >Time<input
+              id="chartCursor"
+              type="range"
+              min="0"
+              max="1"
+              step="1"
+              value="0"
+              aria-label="Inspect occupancy at time"
+          /></label>
+          <output id="chartReading" for="chartCursor" aria-live="off"
+            >00:00 · 0 inside</output
+          >
         </div>
         <div id="exports" class="report-links" hidden>
           <a id="report" target="_blank" rel="noopener">Report ↗</a
@@ -119,14 +157,37 @@
     </main>
     <dialog id="adjustDialog" aria-labelledby="adjustHeading">
       <form id="adjustForm">
-        <div class="dialog-heading"><h2 id="adjustHeading">Correct count</h2><button type="button" class="icon-button" data-close="adjustDialog" aria-label="Close correction">×</button></div>
-        <label class="field">Change by<input id="adjustDelta" type="number" step="1" min="-100000" max="100000" value="1" required /></label>
-        <label class="field">Reason<input id="adjustReason" maxlength="300" required /></label>
-        <div class="dialog-actions"><button class="button primary" type="submit">Save correction</button></div>
+        <div class="dialog-heading">
+          <h2 id="adjustHeading">Correct count</h2>
+          <button
+            type="button"
+            class="icon-button"
+            data-close="adjustDialog"
+            aria-label="Close correction"
+          >
+            ×
+          </button>
+        </div>
+        <label class="field"
+          >Change by<input
+            id="adjustDelta"
+            type="number"
+            step="1"
+            min="-100000"
+            max="100000"
+            value="1"
+            required
+        /></label>
+        <label class="field"
+          >Reason<input id="adjustReason" maxlength="300" required
+        /></label>
+        <div class="dialog-actions">
+          <button class="button primary" type="submit">Save correction</button>
+        </div>
         <p id="adjustError" class="form-error" role="alert" hidden></p>
       </form>
     </dialog>
-    <dialog id="cameraDialog">
+    <dialog id="cameraDialog" aria-labelledby="cameraHeading">
       <form id="cameraForm">
         <div class="dialog-heading">
           <h2 id="cameraHeading">Add camera</h2>
@@ -152,6 +213,11 @@
         >
         <div id="usbFields">
           <label class="field"
+            >USB camera<select id="usbCamera">
+              <option value="">Enter index manually</option>
+            </select></label
+          >
+          <label class="field"
             >USB device index<input
               type="number"
               id="usbDevice"
@@ -161,6 +227,10 @@
           /></label>
         </div>
         <div id="networkFields" hidden>
+          <button type="button" class="button secondary" id="discoverCameras">
+            Find cameras
+          </button>
+          <div id="discoveredCameras" class="discovered-cameras"></div>
           <label class="field"
             >Stream URL<input
               id="streamUrl"
@@ -212,7 +282,7 @@
         <p id="cameraError" class="form-error" role="alert" hidden></p>
       </form>
     </dialog>
-    <dialog id="doorDialog">
+    <dialog id="doorDialog" aria-labelledby="doorHeading">
       <form id="doorForm">
         <div class="dialog-heading">
           <h2 id="doorHeading">Add door</h2>
@@ -266,6 +336,12 @@
           ><button class="text-button" id="reverseFloor" type="button">
             Reverse direction
           </button>
+          <details><summary>Line coordinates (0–1)</summary><div id="floorCoordinates" class="coordinate-grid">
+            <label class="field">A X<input data-end="line_start" data-axis="0" type="number" min="0" max="1" step="0.001" /></label>
+            <label class="field">A Y<input data-end="line_start" data-axis="1" type="number" min="0" max="1" step="0.001" /></label>
+            <label class="field">B X<input data-end="line_end" data-axis="0" type="number" min="0" max="1" step="0.001" /></label>
+            <label class="field">B Y<input data-end="line_end" data-axis="1" type="number" min="0" max="1" step="0.001" /></label>
+          </div></details>
           <div class="form-row">
             <label class="field"
               >Match radius (m)<input
@@ -299,7 +375,11 @@
         <p id="doorError" class="form-error" role="alert" hidden></p>
       </form>
     </dialog>
-    <dialog id="calibrationDialog" class="calibration-dialog">
+    <dialog
+      id="calibrationDialog"
+      class="calibration-dialog"
+      aria-labelledby="calibrationTitle"
+    >
       <div class="dialog-heading">
         <h2 id="calibrationTitle">Calibration</h2>
         <button
@@ -344,12 +424,16 @@
           Reverse direction</button
         ><button class="button primary" id="saveCalibration">Save</button>
       </div>
+      <details>
+        <summary>Coordinates (0–1)</summary>
+        <div id="calibrationCoordinates" class="coordinate-grid"></div>
+      </details>
       <p id="calibrationError" class="form-error" role="alert" hidden></p>
     </dialog>
-    <dialog id="siteSettings">
+    <dialog id="siteSettings" aria-labelledby="settingsHeading">
       <form id="siteSettingsForm">
         <div class="dialog-heading">
-          <h2>Settings</h2>
+          <h2 id="settingsHeading">Settings</h2>
           <button
             class="icon-button"
             type="button"
@@ -377,11 +461,121 @@
             <option value="cpu">CPU</option>
           </select></label
         >
+        <label class="check"
+          ><input id="reviewClips" type="checkbox" />Save short crossing
+          clips</label
+        >
+        <label class="field"
+          >Clip storage limit (MB)<input
+            id="clipLimit"
+            type="number"
+            min="64"
+            max="50000"
+            step="1"
+            value="1024"
+        /></label>
+        <p class="muted">
+          Clips stay on this computer. Saving stops at the limit.
+        </p>
         <div class="dialog-actions">
           <button class="button primary">Save</button>
         </div>
         <p id="settingsError" class="form-error" role="alert" hidden></p>
       </form>
+    </dialog>
+    <dialog
+      id="syncDialog"
+      class="calibration-dialog"
+      aria-labelledby="syncHeading"
+    >
+      <div class="dialog-heading">
+        <h2 id="syncHeading">Check views</h2>
+        <button
+          class="icon-button"
+          data-close="syncDialog"
+          aria-label="Close view comparison"
+        >
+          ×
+        </button>
+      </div>
+      <label class="field">Door<select id="syncDoor"></select></label>
+      <p class="muted">
+        Compare the same movement. Adjust stream delays, then freeze again.
+      </p>
+      <div id="syncCameras" class="sync-grid"></div>
+      <div class="dialog-actions">
+        <button class="button secondary" id="freezeViews">Freeze views</button
+        ><button class="button primary" id="saveDelays">Save delays</button>
+      </div>
+      <p id="syncError" class="form-error" role="alert" hidden></p>
+    </dialog>
+    <dialog id="presetDialog" aria-labelledby="presetHeading">
+      <form id="presetForm">
+        <div class="dialog-heading">
+          <h2 id="presetHeading">Save service</h2>
+          <button
+            type="button"
+            class="icon-button"
+            data-close="presetDialog"
+            aria-label="Close service"
+          >
+            ×
+          </button>
+        </div>
+        <label class="field"
+          >Name<input id="presetName" required maxlength="100"
+        /></label>
+        <label class="field"
+          >Start time<input id="presetTime" type="time" value="09:00" required
+        /></label>
+        <p class="muted">Saves the starting count and enabled cameras.</p>
+        <div class="dialog-actions">
+          <button class="button primary">Save service</button>
+        </div>
+        <p id="presetError" class="form-error" role="alert" hidden></p>
+      </form>
+    </dialog>
+    <dialog id="setupDialog" aria-labelledby="setupHeading">
+      <div class="dialog-heading">
+        <h2 id="setupHeading">Setup</h2>
+        <button
+          class="icon-button"
+          data-close="setupDialog"
+          aria-label="Close setup"
+        >
+          ×
+        </button>
+      </div>
+      <ol class="setup-checklist">
+        <li>
+          <h3>Connect a camera</h3>
+          <p id="setupSources" class="muted"></p>
+          <button class="button secondary" id="setupAdd">Add camera</button
+          ><button class="button secondary" id="setupConnect">Connect</button>
+        </li>
+        <li>
+          <h3>Set the doorway</h3>
+          <label class="field">Camera<select id="setupCamera"></select></label
+          ><button class="button secondary" id="setupCalibrate">
+            Calibrate
+          </button>
+        </li>
+        <li>
+          <h3>Check a crossing</h3>
+          <p class="muted">
+            Walk in, then out. Check the count after each crossing.
+          </p>
+          <button class="button secondary" id="setupTest">
+            Start test count</button
+          ><button class="button secondary" id="setupFinish" hidden>
+            Finish test</button
+          ><output id="setupResult"></output>
+        </li>
+      </ol>
+      <div class="dialog-actions">
+        <button class="button primary" data-close="setupDialog">Done</button>
+      </div>
+      <p id="setupError" class="form-error" role="alert" hidden></p>
     </dialog>
     <dialog id="historyDialog">
       <div class="dialog-heading">

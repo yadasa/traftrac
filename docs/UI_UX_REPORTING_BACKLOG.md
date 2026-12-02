@@ -1,6 +1,7 @@
-# UI, UX, and reporting backlog
+# UI, UX, and reporting implementation
 
-Proposed next work; these items are not part of the current release.
+Implemented in the 0.4 prototype. Hardware validation and deployment work remain in
+PRODUCTION_READINESS.md.
 
 1. **Focus view:** enlarge one camera without losing the building totals.
 2. **Saved layouts:** reorder cameras and remember each operator's arrangement.
@@ -22,3 +23,13 @@ Proposed next work; these items are not part of the current release.
 18. **Crossing review:** inspect optional short clips from all views around a disputed event.
 19. **Coverage in reports:** mark outages, slow tracking, corrections, and incomplete sessions.
 20. **Report delivery:** provide print/PDF layouts, fuller CSV exports, and scheduled exports.
+
+## Practical limits
+
+USB discovery lists Windows device names. ONVIF discovery has parser coverage but awaits
+physical network cameras; stream URLs and credentials are entered separately. Delay
+calibration uses buffered stills, not automatic clock synchronization. Presets do not
+automatically start counting. Layouts are local to the browser. Calibration spread is a
+diagnostic, not an accuracy score. Optional crossing clips start disabled. Older sessions
+without recorded coverage are marked unknown. Scheduled exports run locally while the
+server is open and currently include finished camera sessions. PDF uses browser printing.

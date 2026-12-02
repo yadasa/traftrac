@@ -7,6 +7,7 @@
 | YOLOX, Megvii Inc. and affiliates | COCO person detector and documented ONNX model format | [Apache-2.0](https://github.com/Megvii-BaseDetection/YOLOX/blob/main/LICENSE), [official ONNX releases](https://github.com/Megvii-BaseDetection/YOLOX/tree/main/demo/ONNXRuntime) |
 | ONNX Runtime / DirectML | Local CPU/GPU model execution | [MIT](https://github.com/microsoft/onnxruntime/blob/main/LICENSE) |
 | CAVIAR | Optional doorway test videos | [Dataset attribution and CC BY-SA usage statement](https://homepages.inf.ed.ac.uk/rbf/CAVIARDATA1/) |
+| cv2-enumerate-cameras | Windows USB device names and paths | [MIT](https://github.com/lukehugh/cv2_enumerate_cameras) |
 | Loveleen Cherub / Pexels | Optional groups-at-station test video | [Source](https://www.pexels.com/video/a-group-of-people-walking-into-a-building-27831075/), [Pexels License](https://www.pexels.com/license/) |
 
 YOLOX preprocessing and output decoding in `detector.py` implement the model interface

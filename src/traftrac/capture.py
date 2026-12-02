@@ -35,6 +35,8 @@ class CameraReader:
         self.fps = 0.0
         self.capture_fps = 0.0
         self.arrivals = deque(maxlen=180)
+        self.history = deque()
+        self.history_bytes = 0
         self.status = "connecting"
         self.error = ""
 
@@ -52,6 +54,8 @@ class CameraReader:
         self.error = ""
         with self.lock:
             self.frame = self.jpeg = None
+            self.history.clear()
+            self.history_bytes = 0
 
     def latest(self):
         with self.lock:
@@ -60,6 +64,17 @@ class CameraReader:
     def preview(self):
         with self.lock:
             return self.sequence, self.jpeg
+
+    def buffered(self, start, end):
+        with self.lock:
+            return [(t, jpeg) for t, jpeg in self.history if start <= t <= end]
+
+    def frame_at(self, timestamp):
+        with self.lock:
+            if not self.history:
+                return None
+            frame = min(self.history, key=lambda item: abs(item[0] - timestamp))
+            return frame if abs(frame[0] - timestamp) <= 0.35 else None
 
     def _publish(self, image, timestamp=None):
         if self.stop_event.is_set():
@@ -84,11 +99,24 @@ class CameraReader:
             self.sequence += 1
             self.frame = CapturedFrame(self.sequence, captured, image)
             self.jpeg = jpeg.tobytes() if ok else None
+            if self.jpeg and (not self.history or captured - self.history[-1][0] >= 0.1):
+                self.history.append((captured, self.jpeg))
+                self.history_bytes += len(self.jpeg)
+                while len(self.history) > 80 or self.history_bytes > 12 * 1024 * 1024:
+                    self.history_bytes -= len(self.history.popleft()[1])
         self.status, self.error = "online", ""
 
     def _usb(self):
         backend = cv2.CAP_DSHOW if os.name == "nt" else cv2.CAP_ANY
-        capture = cv2.VideoCapture(self.camera.device, backend)
+        device = self.camera.device
+        if self.camera.device_path:
+            from traftrac.discovery import usb_devices
+
+            matches = [d for d in usb_devices() if d["path"] == self.camera.device_path]
+            if not matches:
+                raise OSError("Configured USB camera is not connected")
+            device = matches[0]["index"]
+        capture = cv2.VideoCapture(device, backend)
         try:
             if not capture.isOpened():
                 raise OSError("Camera unavailable")

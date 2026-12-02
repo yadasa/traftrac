@@ -39,9 +39,22 @@ def create_app(root: Path | None = None, detector_factory=None):
 
     @asynccontextmanager
     async def lifespan(app):
-        yield
-        if hasattr(app.state, "cameras") and app.state.cameras.running:
-            await asyncio.to_thread(app.state.cameras.stop)
+        if hasattr(app.state, "report_exports"):
+            app.state.report_exports.start()
+        try:
+            yield
+        finally:
+            try:
+                if hasattr(app.state, "cameras") and app.state.cameras.running:
+                    await asyncio.to_thread(app.state.cameras.stop)
+            finally:
+                if hasattr(app.state, "cameras"):
+                    if app.state.cameras.journal:
+                        await asyncio.to_thread(app.state.cameras.journal.wait)
+                    if app.state.cameras.clips:
+                        await asyncio.to_thread(app.state.cameras.clips.close)
+                if hasattr(app.state, "report_exports"):
+                    await asyncio.to_thread(app.state.report_exports.stop)
 
     app = FastAPI(title="Traftrac", docs_url=None, redoc_url=None, lifespan=lifespan)
     app.state.root = root
@@ -67,7 +80,7 @@ def create_app(root: Path | None = None, detector_factory=None):
     def info():
         from traftrac.samples import modern_samples
 
-        return {"samples": modern_samples(), "version": "0.3.0"}
+        return {"samples": modern_samples(), "version": "0.4.0"}
 
     @app.post("/api/media/local")
     def local_file(payload: dict):

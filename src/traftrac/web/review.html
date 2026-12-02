@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Review · Traftrac</title>
+    <link rel="stylesheet" href="/static/style.css" />
+    <link rel="stylesheet" href="/static/cameras.css" />
+    <script type="module" src="/static/review.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <aside class="sidebar">
+      <a href="/" class="wordmark"
+        ><span class="brand-symbol">↗</span
+        ><span>traftrac<small>THE GARDEN</small></span></a
+      ><a class="nav" href="/">Video</a
+      ><a class="nav" href="/cameras">Cameras &amp; doors</a
+      ><a class="nav" href="/reports">History</a>
+    </aside>
+    <main id="main">
+      <header class="page-header">
+        <h1>Review crossings</h1>
+        <button id="refresh" class="button secondary">Refresh</button>
+      </header>
+      <p id="message" role="status"></p>
+      <label class="field">Crossing<select id="crossing"></select></label>
+      <div id="clipViews" class="sync-grid"></div>
+      <section id="playback" class="site-toolbar" hidden>
+        <button class="button primary" id="playTogether">Play together</button
+        ><label class="field"
+          >Seconds from crossing<input
+            id="clipTime"
+            type="range"
+            min="-2"
+            max="2"
+            step="0.01"
+            value="-2" /></label
+        ><output id="clipClock">−2.0 s</output>
+      </section>
+    </main>
+  </body>
+</html>
