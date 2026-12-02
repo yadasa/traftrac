@@ -9,7 +9,8 @@ let config,
   drawingFrame = 0;
 const views = new Map();
 let services = { presets: [] };
-let configSaving = false, starting = false;
+let configSaving = false,
+  starting = false;
 let setupTesting = false;
 let noticeUntil = 0;
 let display;
@@ -120,16 +121,21 @@ function defaultDoor(name = "Main entrance") {
 async function saveConfig(draft) {
   if (configSaving) throw new Error("Camera settings are being saved.");
   configSaving = true;
-  const controls = [...document.querySelectorAll('dialog[open] button, dialog[open] input, dialog[open] select')];
-  const disabled = controls.map(control => control.disabled);
-  controls.forEach(control => control.disabled = true);
+  const controls = [
+    ...document.querySelectorAll(
+      "dialog[open] button, dialog[open] input, dialog[open] select",
+    ),
+  ];
+  const disabled = controls.map((control) => control.disabled);
+  controls.forEach((control) => (control.disabled = true));
   if (latest.cameras) applyState(latest);
   try {
     config = await api("/api/site/config", draft, "PUT");
-    renderConfig(); notice();
+    renderConfig();
+    notice();
   } finally {
     configSaving = false;
-    controls.forEach((control, index) => control.disabled = disabled[index]);
+    controls.forEach((control, index) => (control.disabled = disabled[index]));
     if (latest.cameras) applyState(latest);
   }
 }
@@ -322,7 +328,13 @@ let lastEvents = "",
   lastChart = 0;
 function applyState(data) {
   latest = data;
-  const busy = data.counting || data.saving || data.preparing || data.configuring || configSaving || starting;
+  const busy =
+    data.counting ||
+    data.saving ||
+    data.preparing ||
+    data.configuring ||
+    configSaving ||
+    starting;
   const clockOffset = performance.now() / 1000 - data.server_time;
   for (const [key, value] of Object.entries({
     inside: data.inside,
@@ -346,8 +358,10 @@ function applyState(data) {
     : "Disconnected";
   $("connection").classList.toggle("running", data.counting);
   if (data.saving) $("connection").textContent = "Saving count…";
-  if (data.preparing || starting) $("connection").textContent = "Starting count…";
-  else if (data.configuring || configSaving) $("connection").textContent = "Updating cameras…";
+  if (data.preparing || starting)
+    $("connection").textContent = "Starting count…";
+  else if (data.configuring || configSaving)
+    $("connection").textContent = "Updating cameras…";
   $("adjustCount").disabled = !data.counting;
   $("setup").disabled = busy;
   $("servicePreset").disabled = busy;
@@ -425,8 +439,7 @@ function applyState(data) {
         : view.camera.enabled
           ? ""
           : "Disabled";
-    view.cal.disabled =
-      busy || (!isOnline && camera.status !== "ended");
+    view.cal.disabled = busy || (!isOnline && camera.status !== "ended");
     view.edit.disabled = busy;
     if (data.running && !view.image.getAttribute("src"))
       view.image.src = `/api/site/cameras/${camera.id}/preview?t=${Date.now()}`;
@@ -688,8 +701,11 @@ function modalSources() {
     ["usbFields", "usb"],
     ["networkFields", "network"],
     ["recordingFields", "recording"],
-  ])
-    { $(name).hidden = kind !== value; for (const input of $(name).querySelectorAll("input,select")) input.disabled = kind !== value; }
+  ]) {
+    $(name).hidden = kind !== value;
+    for (const input of $(name).querySelectorAll("input,select"))
+      input.disabled = kind !== value;
+  }
 }
 function openCamera(camera = null) {
   if (!config.doors.length) {
@@ -836,7 +852,8 @@ $("cameraForm").onsubmit = async (event) => {
         name: $("cameraName").value.trim(),
         door_id: $("cameraDoor").value,
         kind: $("cameraKind").value,
-        device: $("cameraKind").value === "usb" ? Number($("usbDevice").value) : 0,
+        device:
+          $("cameraKind").value === "usb" ? Number($("usbDevice").value) : 0,
         device_path:
           $("cameraKind").value === "usb" && $("usbCamera").value !== ""
             ? $("usbCamera").selectedOptions[0]?.dataset.path || ""
@@ -893,7 +910,8 @@ function doorMode() {
   $("floorFields").hidden = !combined;
   $("primaryField").hidden = combined;
   $("doorPrimary").disabled = combined;
-  for (const input of $("floorFields").querySelectorAll("input")) input.disabled = !combined;
+  for (const input of $("floorFields").querySelectorAll("input"))
+    input.disabled = !combined;
   drawFloorLine();
 }
 function openDoor(door = null) {
@@ -953,13 +971,27 @@ let floorDrag = null;
 let floorCoordinatesValid = true;
 function floorInputs() {
   floorCoordinatesValid = true;
-  for (const input of $("floorCoordinates").querySelectorAll("input")) input.value = doorEdit[input.dataset.end][Number(input.dataset.axis)];
+  for (const input of $("floorCoordinates").querySelectorAll("input"))
+    input.value = doorEdit[input.dataset.end][Number(input.dataset.axis)];
 }
-for (const input of $("floorCoordinates").querySelectorAll("input")) input.oninput = () => {
-  const inputs=[...$("floorCoordinates").querySelectorAll("input")];
-  floorCoordinatesValid=inputs.every(e=>e.value!=="" && Number.isFinite(Number(e.value)) && Number(e.value)>=0 && Number(e.value)<=1);
-  if (floorCoordinatesValid) { for (const item of inputs) doorEdit[item.dataset.end][Number(item.dataset.axis)] = Number(item.value); drawFloorLine(); }
-};
+for (const input of $("floorCoordinates").querySelectorAll("input"))
+  input.oninput = () => {
+    const inputs = [...$("floorCoordinates").querySelectorAll("input")];
+    floorCoordinatesValid = inputs.every(
+      (e) =>
+        e.value !== "" &&
+        Number.isFinite(Number(e.value)) &&
+        Number(e.value) >= 0 &&
+        Number(e.value) <= 1,
+    );
+    if (floorCoordinatesValid) {
+      for (const item of inputs)
+        doorEdit[item.dataset.end][Number(item.dataset.axis)] = Number(
+          item.value,
+        );
+      drawFloorLine();
+    }
+  };
 $("floorLine").onpointerdown = (event) => {
   const r = event.target.getBoundingClientRect(),
     p = [
@@ -984,8 +1016,13 @@ $("floorLine").onpointermove = (event) => {
   ];
   drawFloorLine();
 };
-$("floorLine").onpointerup = () => { floorDrag = null; floorInputs(); };
-$("floorLine").onpointercancel = () => { floorDrag = null; };
+$("floorLine").onpointerup = () => {
+  floorDrag = null;
+  floorInputs();
+};
+$("floorLine").onpointercancel = () => {
+  floorDrag = null;
+};
 $("reverseFloor").onclick = () => {
   doorEdit.reverse = !doorEdit.reverse;
   drawFloorLine();
@@ -993,7 +1030,8 @@ $("reverseFloor").onclick = () => {
 $("doorForm").onsubmit = async (event) => {
   event.preventDefault();
   try {
-    if ($("doorMode").value === "fused" && !floorCoordinatesValid) throw new Error("Enter line coordinates between 0 and 1.");
+    if ($("doorMode").value === "fused" && !floorCoordinatesValid)
+      throw new Error("Enter line coordinates between 0 and 1.");
     const draft = clone(config),
       door = {
         ...doorEdit,
@@ -1277,7 +1315,8 @@ $("settings").onclick = () => {
 };
 $("siteSettingsForm").onsubmit = async (event) => {
   event.preventDefault();
-  const button = event.submitter; button.disabled = true;
+  const button = event.submitter;
+  button.disabled = true;
   try {
     const draft = clone(config);
     draft.tracking.model = $("siteModel").value;
@@ -1368,9 +1407,14 @@ $("setup").onclick = () => {
 $("setupAdd").onclick = () => openCamera();
 $("setupConnect").onclick = async () => {
   $("setupConnect").disabled = true;
-  try { await api("/api/site/start", {}); formError("setupError"); }
-  catch(error) { formError("setupError", error); }
-  finally { if (latest.cameras) applyState(latest); }
+  try {
+    await api("/api/site/start", {});
+    formError("setupError");
+  } catch (error) {
+    formError("setupError", error);
+  } finally {
+    if (latest.cameras) applyState(latest);
+  }
 };
 $("setupCalibrate").onclick = () => {
   const camera = config.cameras.find((c) => c.id === $("setupCamera").value);
@@ -1395,16 +1439,33 @@ $("setupTest").onclick = async () => {
   }
 };
 async function finishSetup() {
-  try { await api("/api/site/count/stop", {}); setupTesting = false; return true; }
-  catch(error) { formError("setupError", error); return false; }
+  try {
+    await api("/api/site/count/stop", {});
+    setupTesting = false;
+    return true;
+  } catch (error) {
+    formError("setupError", error);
+    return false;
+  }
 }
 $("setupFinish").onclick = finishSetup;
-$("setupDialog").addEventListener("cancel", event => {
-  if (setupTesting && latest.counting) { event.preventDefault(); finishSetup().then(done => { if(done) $("setupDialog").close(); }); }
+$("setupDialog").addEventListener("cancel", (event) => {
+  if (setupTesting && latest.counting) {
+    event.preventDefault();
+    finishSetup().then((done) => {
+      if (done) $("setupDialog").close();
+    });
+  }
 });
-$("setupDialog").addEventListener("close", () => { setupTesting = false; });
-for (const key of ["countName", "baseline"]) $(key).addEventListener("input", () => { $("servicePreset").value = ""; });
-let syncImages = [], syncGeneration = 0;
+$("setupDialog").addEventListener("close", () => {
+  setupTesting = false;
+});
+for (const key of ["countName", "baseline"])
+  $(key).addEventListener("input", () => {
+    $("servicePreset").value = "";
+  });
+let syncImages = [],
+  syncGeneration = 0;
 function syncCards() {
   syncGeneration++;
   for (const url of syncImages) URL.revokeObjectURL(url);
@@ -1476,8 +1537,14 @@ $("freezeViews").onclick = async () => {
         };
       }),
     );
-    const loaded = results.filter(result => result.status === "fulfilled").map(result => result.value);
-    if (generation !== syncGeneration || !$("syncDialog").open || results.some(result => result.status === "rejected")) {
+    const loaded = results
+      .filter((result) => result.status === "fulfilled")
+      .map((result) => result.value);
+    if (
+      generation !== syncGeneration ||
+      !$("syncDialog").open ||
+      results.some((result) => result.status === "rejected")
+    ) {
       for (const value of loaded) URL.revokeObjectURL(value.url);
       if (generation !== syncGeneration || !$("syncDialog").open) return;
       throw new Error("Frames unavailable. Freeze the views again.");
@@ -1489,7 +1556,8 @@ $("freezeViews").onclick = async () => {
         value.url;
     formError("syncError");
   } catch (error) {
-    if (generation === syncGeneration && $("syncDialog").open) formError("syncError", error);
+    if (generation === syncGeneration && $("syncDialog").open)
+      formError("syncError", error);
   } finally {
     button.disabled = false;
   }
@@ -1590,7 +1658,13 @@ $("history").onclick = () => {
 };
 for (const button of document.querySelectorAll("[data-close]"))
   button.onclick = async () => {
-    if (button.dataset.close === "setupDialog" && setupTesting && latest.counting && !await finishSetup()) return;
+    if (
+      button.dataset.close === "setupDialog" &&
+      setupTesting &&
+      latest.counting &&
+      !(await finishSetup())
+    )
+      return;
     $(button.dataset.close).close();
   };
 for (const list of document.querySelectorAll('[role="tablist"]')) {

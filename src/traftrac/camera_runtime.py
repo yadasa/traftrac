@@ -389,7 +389,14 @@ class CameraManager:
             self._last_commit = now
         if self.clips:
             for event in batch:
-                self.clips.add(count["id"], event, count["started"] + event["seconds"])
+                self.clips.add(
+                    count["id"],
+                    event,
+                    count["started"] + event["seconds"],
+                    camera_ids=[
+                        c.id for c in self.config.cameras if c.enabled and c.door_id == door.id
+                    ],
+                )
 
     def _run(self):
         try:

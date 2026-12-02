@@ -43,7 +43,7 @@ class ClipArchive:
             with self.disk_lock:
                 self.used = sum(p.stat().st_size for p in (self.root / "clips").glob("**/*.mp4"))
 
-    def add(self, session_id, event, timestamp):
+    def add(self, session_id, event, timestamp, *, camera_ids=None):
         if not self.enabled:
             return
         if len(self.pending) >= 32:
@@ -52,6 +52,9 @@ class ClipArchive:
         self.pending[event["id"]] = {
             "session": session_id,
             "event": event,
+            "camera_ids": tuple(
+                dict.fromkeys(camera_ids if camera_ids is not None else event["cameras"])
+            ),
             "timestamp": timestamp,
             "end": timestamp + 2,
         }
@@ -63,8 +66,9 @@ class ClipArchive:
             del self.pending[identity]
             item["frames"] = {
                 camera: readers[camera].buffered(item["timestamp"] - 2, item["end"])
-                for camera in item["event"]["cameras"]
                 if camera in readers
+                else []
+                for camera in item["camera_ids"]
             }
             try:
                 self.jobs.put_nowait(item)

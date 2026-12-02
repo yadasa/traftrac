@@ -150,3 +150,27 @@ per-view processing rates and manual counts, as well as preview playback quality
 The isolated repeat on the final fusion implementation again produced 4 entries,
 2 exits, and an ending estimate of 2, at approximately 9 tracking updates per second
 per view. Test-session reference: `afec87b0f1fc4762b8c705bde69fc5a6`.
+
+## Version 0.4 workflow validation
+
+On December 2, 2026, two more complete duplicate-view runs produced 4 entries,
+2 exits, and an ending estimate of 2. The final run also retained six optional
+crossing clips with both views at each event, including a view that did not
+contribute a detection. The two videos loaded and played together in the review
+screen. Missing review frames are marked unavailable rather than omitted.
+Final test-session reference: `64f0405bba084106adf199fd785e946f`.
+
+Browser checks covered camera order and focus after reload, numeric shared-floor
+line editing, stopping a setup test on Done, the printable report, and a 390-pixel
+layout without horizontal overflow. Earlier workflow checks covered corrections,
+comparisons, service presets, frozen calibration views, and local report exports.
+
+After restoring the physical NexiGo N60, a 35-second sample averaged 30.0 fps
+capture and 12.8 tracking updates per second, with no count-storage backlog or
+reported camera/storage errors. New temporary IDs followed detection gaps longer
+than the short-gap continuity window; this does not demonstrate identity retention
+through long occlusions. Review clips remain disabled for that webcam test. Its
+previous negative estimate was carried as an audited correction, not discarded.
+
+These checks exercise prototype behavior. The duplicate-view runs do not validate
+different viewing angles, wireless hardware, or full-service church attendance.

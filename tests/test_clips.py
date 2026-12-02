@@ -28,13 +28,21 @@ def test_optional_review_clips_keep_source_timing_and_respect_storage_limit(tmp_
     try:
         archive.begin()
         archive.add(
-            sid, {"id": event_id, "seconds": 3, "direction": "in", "cameras": ["front"]}, 10
+            sid,
+            {"id": event_id, "seconds": 3, "direction": "in", "cameras": ["front"]},
+            10,
+            camera_ids=["front", "side", "offline"],
         )
-        archive.tick(12.1, {"front": Reader()})
+        archive.tick(12.1, {"front": Reader(), "side": Reader(), "other_door": Reader()})
         end = time.monotonic() + 30
         while time.monotonic() < end and not clip_catalogue(tmp_path, sid):
             time.sleep(0.02)
-        metadata = clip_catalogue(tmp_path, sid)[0]["cameras"][0]
+        sources = {c["id"]: c for c in clip_catalogue(tmp_path, sid)[0]["cameras"]}
+        assert set(sources) == {"front", "side", "offline"}
+        assert sources["side"]["status"] == "ready"
+        assert sources["offline"]["status"] == "unavailable"
+        assert (tmp_path / "clips" / sid / event_id / "side.mp4").is_file()
+        metadata = sources["front"]
         assert metadata["status"] == "ready"
         path = tmp_path / "clips" / sid / event_id / "front.mp4"
         with av.open(str(path)) as source:
