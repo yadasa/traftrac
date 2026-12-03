@@ -15,6 +15,7 @@ class SeenTrack:
     box: np.ndarray
     feature: np.ndarray
     time: float
+    velocity: np.ndarray
 
 
 class TrackContinuity:
@@ -61,11 +62,28 @@ class TrackContinuity:
                 iou = intersection / max(union, 1e-8)
                 distance = np.linalg.norm((track.box[:2] + track.box[2:] - box[:2] - box[2:]) / 2)
                 similarity = float(track.feature @ features[index])
-                if iou > 0.05 and distance < 0.22 and similarity > 0.82:
+                dt = now - track.time
+                shift = track.velocity * min(dt, 0.55)
+                residual = np.linalg.norm(
+                    (track.box[:2] + track.box[2:] - box[:2] - box[2:]) / 2 + shift
+                )
+                # Reconnect a moving track only along its recent trajectory.
+                if (
+                    dt < 0.8
+                    and np.linalg.norm(shift) > 0.018
+                    and residual < 0.045
+                    and similarity > 0.91
+                ):
+                    cost[i, j] = residual + (1 - similarity) * 0.3
+                elif iou > 0.05 and distance < 0.22 and similarity > 0.82:
                     cost[i, j] = distance + (1 - iou) * 0.1 + (1 - similarity) * 0.3
         if len(lost) and unknown:
             for i, j in zip(*linear_sum_assignment(cost)):
-                if cost[i, j] < 1e5:
+                rival = min(
+                    np.min(np.delete(cost[i], j), initial=1e6),
+                    np.min(np.delete(cost[:, j], i), initial=1e6),
+                )
+                if cost[i, j] + 0.015 < rival:
                     assigned[unknown[j]] = lost[i][0]
         for index, raw in enumerate(detections.tracker_id):
             if index not in assigned:
@@ -77,7 +95,13 @@ class TrackContinuity:
             if old is not None:
                 feature = 0.8 * old.feature + 0.2 * feature
                 feature /= max(1e-8, np.linalg.norm(feature))
-            self.tracks[stable] = SeenTrack(boxes[index], feature, now)
+            speed = np.zeros(2)
+            if old is not None and 0 < now - old.time < 0.8:
+                delta = boxes[index] - old.box
+                speed = 0.4 * old.velocity + 0.6 * np.clip(
+                    (delta[:2] + delta[2:]) / (2 * (now - old.time)), -1, 1
+                )
+            self.tracks[stable] = SeenTrack(boxes[index], feature, now, speed)
             self.aliases[int(raw)] = stable
         detections.tracker_id = np.array([assigned[i] for i in range(len(boxes))], dtype=int)
         return detections

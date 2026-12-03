@@ -43,6 +43,47 @@ def sequence(people=1, hide_front=False, followers=False):
     return fusion, events
 
 
+def test_disagreeing_paired_view_is_flagged_and_excluded():
+    f, (a, b) = system()
+    for i in range(3):
+        f.update([ViewFrame(c.id, i, i / 10, [image_box(c, 0.4, 0.53, 3)]) for c in (a, b)], i / 10)
+    f.update(
+        [
+            ViewFrame("a", 4, 0.4, [image_box(a, 0.4, 0.5, 3)]),
+            ViewFrame("b", 4, 0.4, [image_box(b, 0.8, 0.5, 3)]),
+        ],
+        0.4,
+    )
+    assert f.issues == {"b": "alignment"}
+    assert f.last_rows[0]["cameras"] == ["a"]
+    f.update([ViewFrame("a", 5, 0.5, [])], 0.5)
+    assert f.issues == {"b": "timing"}
+
+
+def test_backing_away_and_going_around_end_do_not_count():
+    from traftrac.passage import PassageGate
+
+    g = PassageGate((0.2, 0.5), (0.8, 0.5), CountingConfig())
+    points = [(0.5, 0.6), (0.5, 0.49), (0.5, 0.6), (0.9, 0.55), (0.5, 0.4), (0.5, 0.4)]
+    for i, p in enumerate(points):
+        assert not g.update([(1, p)], i / 10)
+
+
+def test_opposing_tracks_and_brief_view_id_change():
+    f, cameras = system()
+    events = []
+    for i in range(25):
+        frames = []
+        for c in cameras:
+            boxes = [
+                image_box(c, 0.4, 0.75 - i * 0.02, 3 if c.id == "a" and i > 12 else 1),
+                image_box(c, 0.6, 0.25 + i * 0.02, 2),
+            ]
+            frames.append(ViewFrame(c.id, i, i / 10, boxes))
+        events.extend(f.update(frames, i / 10))
+    assert sorted(e["direction"] for e in events) == ["in", "out"]
+
+
 def test_floor_projection_maps_corresponding_corners():
     mapping = FloorMap(OTHER, 3, 4)
     assert np.allclose(mapping.project(OTHER[2]), [3, 4])

@@ -200,7 +200,8 @@ class CameraManager:
             reader = self.readers[camera.id]
             view = self.views.get(camera.id, {})
             age = now - view.get("timestamp", self.count["started"]) - camera.latency_ms / 1000
-            kind = ""
+            fuser = self.fusers.get(camera.door_id)
+            kind = fuser.issues.get(camera.id, "") if fuser else ""
             if reader.status not in {"online", "ended"}:
                 kind = "offline"
             elif reader.status != "ended" and age > 1.5:
@@ -375,10 +376,10 @@ class CameraManager:
                 "height": height,
             }
             count = self.count
-        if count is None or packet.timestamp < count["started"]:
+        if count and packet.timestamp < count["started"]:
             return
         door = next(d for d in self.config.doors if d.id == camera.door_id)
-        seconds = max(0, packet.timestamp - count["started"])
+        seconds = max(0, packet.timestamp - count["started"]) if count else 0
         events = []
         if door.mode == "fused":
             cameras = [c for c in self.config.cameras if c.enabled and c.door_id == door.id]
@@ -388,9 +389,9 @@ class CameraManager:
                 {c.id: c.latency_ms for c in cameras},
                 door.max_skew,
             )
-            if reference < count["started"]:
+            if count and reference < count["started"]:
                 return
-            seconds = max(0, reference - count["started"])
+            seconds = max(0, reference - count["started"]) if count else 0
             with self.lock:
                 events = self.fusers[door.id].update(views, reference)
         else:
@@ -406,6 +407,8 @@ class CameraManager:
                     }
                     for event in local_events
                 ]
+        if not count:
+            return
         batch = [
             {**event, "id": uuid.uuid4().hex, "door_id": door.id, "seconds": seconds}
             for event in events
@@ -582,6 +585,8 @@ class CameraManager:
                 view = dict(self.views.get(camera.id, {}))
                 fuser = self.fusers.get(camera.door_id)
                 if fuser:
+                    view["gate"] = fuser.lines.get(camera.id)
+                    view["issue"] = fuser.issues.get(camera.id)
                     aliases = {alias: t.id for t in fuser.tracks.values() for alias in t.aliases}
                     view["boxes"] = [
                         {**b, "global_id": aliases.get((camera.id, b["id"]))}

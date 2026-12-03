@@ -12,10 +12,10 @@ from dataclasses import dataclass, field
 
 import cv2
 import numpy as np
-import supervision as sv
 from scipy.optimize import linear_sum_assignment
 
 from traftrac.config import CountingConfig
+from traftrac.passage import PassageGate
 from traftrac.site_config import Camera, Door
 
 
@@ -84,56 +84,46 @@ class WorldTrack:
     tokens: dict = field(default_factory=dict)
 
 
-class PointGate:
-    def __init__(self, start, end, config: CountingConfig, reverse=False, fps=30):
-        self.reverse = reverse
-        self.margin = config.crossing_margin * 1000
-        self.line = sv.LineZone(
-            start=sv.Point(start[0] * 1000, start[1] * 1000),
-            end=sv.Point(end[0] * 1000, end[1] * 1000),
-            triggering_anchors=[
-                sv.Position.TOP_LEFT,
-                sv.Position.TOP_RIGHT,
-                sv.Position.BOTTOM_LEFT,
-                sv.Position.BOTTOM_RIGHT,
-            ],
-            minimum_crossing_threshold=config.crossing_threshold,
-            max_absent_frames=max(60, math.ceil(config.lost_seconds * fps * 16)),
-        )
-
-    def update(self, rows):
-        if rows:
-            points = np.array([r[1] for r in rows]) * 1000
-            boxes = np.column_stack((points - self.margin, points + self.margin))
-            detections = sv.Detections(xyxy=boxes, tracker_id=np.array([r[0] for r in rows]))
-        else:
-            detections = sv.Detections.empty()
-        entered, exited = self.line.trigger(detections)
-        if self.reverse:
-            entered, exited = exited, entered
-        return [
-            (rows[i][0], direction)
-            for direction, mask in (("in", entered), ("out", exited))
-            for i in np.flatnonzero(mask)
-        ]
-
-
 class DoorFusion:
     def __init__(self, door: Door, cameras: list[Camera], config: CountingConfig, fps=15):
         self.door, self.config = door, config
         self.maps = {c.id: FloorMap(c.floor_points, door.width, door.depth) for c in cameras}
-        self.gate = PointGate(door.line_start, door.line_end, config, door.reverse, fps)
+        self.gate = PassageGate(
+            door.line_start, door.line_end, config, door.reverse, (door.width, door.depth)
+        )
         self.tracks: dict[int, WorldTrack] = {}
         self.next_id = 0
         self.last_time = -math.inf
         self.last_rows = []
         self.last_observations = []
         self.spread = None
+        self.issues = {}
+        self.bad_until = {}
+        self.lines = {}
+        for cid, mapping in self.maps.items():
+            inv = np.linalg.inv(mapping.matrix)
+
+            def project(p, inv=inv):
+                x, y, z = inv @ [p[0] * door.width, p[1] * door.depth, 1]
+                return [float(x / z), float(y / z)]
+
+            a, b = project(door.line_start), project(door.line_end)
+            mirrored = np.linalg.det(inv) * inv[2, 2] < 0
+            self.lines[cid] = dict(line_start=a, line_end=b, reverse=bool(mirrored) ^ door.reverse)
 
     def clusters(self, frames, now):
         clusters = []
         aliases = {alias: t.id for t in self.tracks.values() for alias in t.aliases}
-        for frame in sorted(frames, key=lambda f: f.camera_id):
+        self.issues = {cid: "timing" for cid in self.maps}
+        known_points = {}
+        for frame in sorted(
+            frames,
+            key=lambda f: (
+                self.bad_until.get(f.camera_id, 0) > now,
+                f.camera_id != self.door.primary_camera,
+                f.camera_id,
+            ),
+        ):
             if not -0.05 <= now - frame.timestamp <= self.door.max_skew:
                 continue
             mapping = self.maps.get(frame.camera_id)
@@ -161,6 +151,29 @@ class DoorFusion:
                         box.get("confidence", 1.0),
                     )
                 )
+            cid = frame.camera_id
+            self.issues.pop(cid, None)
+            # Compare only observations previously paired to the same world track.
+            # Adjacent strangers alone are never evidence of miscalibration.
+            samples = {}
+            for o in observed:
+                key = aliases.get((cid, o.local_id))
+                if key is None:
+                    continue
+                ref = known_points.get(key)
+                if ref is not None:
+                    gate = self.gate
+                    x, y = ref - [gate.x * gate.sx, gate.y * gate.sy]
+                    if (
+                        abs(x * gate.dy - y * gate.dx) < 2 * self.door.merge_distance
+                        and np.linalg.norm(o.point - ref) > self.door.merge_distance
+                    ):
+                        self.bad_until[cid] = now + 2
+                samples[key] = o.point
+            if self.bad_until.get(cid, 0) > now and clusters:
+                self.issues[cid] = "alignment"
+                continue
+            known_points.update(samples)
             if not clusters:
                 clusters.extend(Cluster([o]) for o in observed)
                 continue
@@ -254,5 +267,5 @@ class DoorFusion:
         self.spread = round(float(np.median(deviations)), 3) if deviations else None
         return [
             {"track_id": i, "direction": direction, "cameras": sources[i]}
-            for i, direction in self.gate.update(rows)
+            for i, direction in self.gate.update(rows, now)
         ]
