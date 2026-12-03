@@ -345,9 +345,12 @@ def main():
     parser = argparse.ArgumentParser(description="Open Traftrac on this computer.")
     parser.add_argument("--port", type=int, default=8501)
     args = parser.parse_args()
-    uvicorn.run(
-        create_app(), host="127.0.0.1", port=args.port, ws_max_size=2_100_000, access_log=False
-    )
+    from traftrac.supervisor import exclusive
+
+    with exclusive(data_directory()):
+        app = create_app()
+        app.state.cameras.recover()
+        uvicorn.run(app, host="127.0.0.1", port=args.port, ws_max_size=2_100_000, access_log=False)
 
 
 if __name__ == "__main__":

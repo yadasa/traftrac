@@ -9,6 +9,7 @@ import uuid
 from collections import deque
 from concurrent.futures import Future
 from dataclasses import replace
+from datetime import UTC, datetime
 
 import numpy as np
 
@@ -18,7 +19,7 @@ from traftrac.counting import EntranceCounter
 from traftrac.fusion import DoorFusion, ViewFrame, align_views
 from traftrac.journal import SessionJournal
 from traftrac.site_config import ConfigFile
-from traftrac.site_storage import SiteStore
+from traftrac.site_storage import SiteStore, needs_check
 
 
 class CameraManager:
@@ -47,6 +48,7 @@ class CameraManager:
         self.frames = {}
         self.history = {}
         self.count = None
+        self.resume = None
         self.last_session = None
         self.clips = None
         self.journal = None
@@ -65,6 +67,9 @@ class CameraManager:
         }
         self.events = []
         self.adjustments = []
+        self.last_session = None
+        self.meta = {}
+        self.coverage = {}
         self.open_coverage = {}
         self.timeline = [{"seconds": 0, "inflow": 0, "outflow": 0, "inside": 0}]
         for door in self.config.doors:
@@ -143,12 +148,12 @@ class CameraManager:
         self.commands.put((name, args, future))
         return future.result(timeout=15)
 
-    def start_count(self, name="Count", initial=0):
+    def start_count(self, name="Count", initial=0, test=False, scheduled_at=None):
         if not self.config_guard.acquire(blocking=False):
             raise ValueError("A camera change is in progress. Try again shortly.")
         try:
             self.config.validate_counting()
-            return self._command("start", name, initial)
+            return self._command("start", name, initial, test, scheduled_at)
         finally:
             self.config_guard.release()
 
@@ -160,15 +165,24 @@ class CameraManager:
             else self.last_session
         )
 
-    def adjust(self, delta, reason, operation_id):
-        return self._command("adjust", delta, reason, operation_id)
+    def adjust(self, delta, reason, operation_id, headcount=None, session_id=None):
+        return self._command("adjust", delta, reason, operation_id, headcount, session_id)
 
-    def _adjust(self, delta, reason, operation_id):
+    def _adjust(self, delta, reason, operation_id, headcount=None, session_id=None):
         with self.lock:
             if not self.count:
                 raise ValueError("Start a count before adding a correction.")
             seconds = max(0, time.monotonic() - self.count["started"])
-            row = self.store.adjust(self.count["id"], seconds, delta, reason, operation_id)
+            if headcount is not None:
+                if session_id != self.count["id"]:
+                    raise ValueError("This service changed. Reopen the correction.")
+                if not any(a["id"] == operation_id for a in self.adjustments) and (
+                    type(delta) is not int or self.timeline[-1]["inside"] + delta != headcount
+                ):
+                    raise ValueError("Count changed. Reopen the correction and check again.")
+            row = self.store.adjust(
+                self.count["id"], seconds, delta, reason, operation_id, headcount
+            )
             if not any(a["id"] == row["id"] for a in self.adjustments):
                 self.adjustments.append(row)
             self.timeline = flow_timeline(
@@ -198,6 +212,7 @@ class CameraManager:
                 continue
             if previous:
                 self.journal.coverage("coverage_end", previous[1], seconds)
+                self.coverage[previous[1]]["end"] = seconds
                 del self.open_coverage[camera.id]
             if kind:
                 identity = uuid.uuid4().hex
@@ -209,6 +224,14 @@ class CameraManager:
                     kind,
                     seconds,
                     identity,
+                )
+                self.coverage[identity] = dict(
+                    id=identity,
+                    door_id=camera.door_id,
+                    camera_id=camera.id,
+                    kind=kind,
+                    start=seconds,
+                    end=None,
                 )
                 self.open_coverage[camera.id] = (kind, identity)
 
@@ -225,14 +248,14 @@ class CameraManager:
         if self.journal:
             self.journal.wait()
 
-    def _start_count(self, name, initial):
+    def _start_count(self, name, initial, test=False, scheduled_at=None):
         self.preparing = True
         try:
-            return self._create_count(name, initial)
+            return self._create_count(name, initial, test, scheduled_at)
         finally:
             self.preparing = False
 
-    def _create_count(self, name, initial):
+    def _create_count(self, name, initial, test=False, scheduled_at=None):
         with self.lock:
             if self.count:
                 raise ValueError("A count is already running.")
@@ -249,7 +272,12 @@ class CameraManager:
         if self.clips:
             self.clips.begin()
         session_id = self.store.create(
-            name, initial, self.config, review_clips=bool(self.clips and self.clips.enabled)
+            name,
+            initial,
+            self.config,
+            test=test,
+            scheduled_at=scheduled_at,
+            review_clips=bool(self.clips and self.clips.enabled),
         )
         started = time.monotonic()
         for camera in recordings:
@@ -261,6 +289,11 @@ class CameraManager:
             self.journal = SessionJournal(self.store, session_id)
             self.count = {"id": session_id, "name": name, "initial": initial, "started": started}
             self.timeline[0]["inside"] = initial
+            self.meta = {
+                "started_at": datetime.now(UTC).isoformat(),
+                "is_test": bool(test or recordings),
+                "scheduled_at": scheduled_at,
+            }
             return session_id
 
     def _finish(self, status="complete"):
@@ -271,6 +304,9 @@ class CameraManager:
             session_id = self.count["id"]
             if self.clips:
                 self.clips.finish(self.readers)
+            for gap in self.coverage.values():
+                if gap["end"] is None:
+                    gap["end"] = seconds
             self.journal.finish(seconds, status)
             self.timeline.append(
                 {
@@ -398,6 +434,54 @@ class CameraManager:
                     ],
                 )
 
+    def recover(self):
+        self.resume = self.store.recoverable(self.config)
+        if self.resume:
+            self.start()
+
+    def _restore(self, data):
+        with self.lock:
+            sid = data["id"]
+            seconds = max(
+                data["duration"],
+                (datetime.now(UTC) - datetime.fromisoformat(data["started_at"])).total_seconds(),
+            )
+            for gap in data["coverage"]:
+                if gap["end"] is None:
+                    self.store.coverage_end(gap["id"], seconds)
+                    gap["end"] = seconds
+                self.coverage[gap["id"]] = gap
+            for c in self.config.cameras:
+                if c.enabled:
+                    key = self.store.coverage_start(
+                        sid, c.id, c.door_id, "restart", data["duration"]
+                    )
+                    self.coverage[key] = dict(
+                        id=key,
+                        camera_id=c.id,
+                        door_id=c.door_id,
+                        kind="restart",
+                        start=data["duration"],
+                        end=None,
+                    )
+                    self.open_coverage[c.id] = ("restart", key)
+            if self.clips:
+                self.clips.begin()
+            self.events = data["events"]
+            self.adjustments = data["adjustments"]
+            self.timeline = data["timeline"]
+            self.door_counts = {d["id"]: d for d in data["doors"]}
+            self.entered, self.exited = data["inflow"], data["outflow"]
+            self.journal = SessionJournal(self.store, sid)
+            self.meta = {k: data[k] for k in ("started_at", "scheduled_at", "is_test")}
+            self.count = dict(
+                id=sid,
+                name=data["name"],
+                initial=data["initial_inside"],
+                started=time.monotonic() - seconds,
+            )
+            self.resume = None
+
     def _run(self):
         try:
             from traftrac.detector import prepare_detector
@@ -414,6 +498,8 @@ class CameraManager:
             if hasattr(detector, "warmup"):
                 detector.warmup()
             self.provider = getattr(detector, "provider", "CPUExecutionProvider")
+            if self.resume:
+                self._restore(self.resume)
             self.ready = True
             cameras = [c for c in self.config.cameras if c.enabled]
             cursor = 0
@@ -463,7 +549,8 @@ class CameraManager:
                 if self.clips:
                     self.clips.tick(now, self.readers)
                 if now - last_health > 0.5:
-                    self._coverage(now)
+                    with self.lock:
+                        self._coverage(now)
                     last_health = now
                 if not worked:
                     self.stop_event.wait(0.005)
@@ -525,6 +612,9 @@ class CameraManager:
             )
             return {
                 "server_time": now,
+                **self.meta,
+                "coverage": [dict(g) for g in self.coverage.values()],
+                "needs_check": needs_check(self.coverage.values(), self.adjustments),
                 "running": self.running,
                 "ready": self.ready,
                 "error": self.error,

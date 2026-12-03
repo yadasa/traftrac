@@ -14,6 +14,19 @@ from pathlib import Path
 from traftrac.analytics import csv_cell, flow_timeline, intervals, wall_time
 
 
+def needs_check(coverage, adjustments):
+    checked = max((a["seconds"] for a in adjustments if a.get("headcount") is not None), default=-1)
+    return any(g["end"] is None or g["end"] > checked for g in coverage)
+
+
+def camera_snapshot(config):
+    snapshot = config.public()
+    for camera in snapshot["cameras"]:
+        camera.pop("url", None)
+        camera.pop("device_path", None)
+    return json.loads(json.dumps(snapshot))
+
+
 class SiteStore:
     def __init__(self, path: Path):
         self.path = path
@@ -45,6 +58,9 @@ class SiteStore:
                 );
             """)
 
+            if "headcount" not in [r[1] for r in db.execute("PRAGMA table_info(site_adjustments)")]:
+                db.execute("ALTER TABLE site_adjustments ADD COLUMN headcount INTEGER")
+
     @contextmanager
     def db(self):
         with closing(sqlite3.connect(self.path, timeout=15)) as db:
@@ -54,16 +70,21 @@ class SiteStore:
             yield db
             db.commit()
 
-    def create(self, name, initial, config, review_clips=False):
-        if not isinstance(initial, int) or initial < 0:
+    def create(self, name, initial, config, review_clips=False, test=False, scheduled_at=None):
+        if type(initial) is not int or not 0 <= initial <= 100000:
             raise ValueError("Starting count must be a whole number of zero or more.")
         session_id = uuid.uuid4().hex
-        snapshot = config.public()
-        snapshot["coverage_version"] = 1
-        snapshot["review_clips"] = review_clips
-        for camera in snapshot["cameras"]:
-            camera.pop("url", None)
-            camera.pop("device_path", None)
+        snapshot = camera_snapshot(config)
+        if scheduled_at is not None and (
+            not isinstance(scheduled_at, str) or datetime.fromisoformat(scheduled_at).tzinfo is None
+        ):
+            raise ValueError("Choose a local service time.")
+        snapshot.update(
+            coverage_version=1,
+            review_clips=review_clips,
+            scheduled_at=scheduled_at,
+            is_test=bool(test or any(c.enabled and c.kind == "recording" for c in config.cameras)),
+        )
         with self.db() as db:
             db.execute(
                 "INSERT INTO site_sessions (id,name,initial_inside,started_at,status,config_json) "
@@ -111,16 +132,18 @@ class SiteStore:
                 (duration, session_id),
             )
 
-    def adjust(self, session_id, seconds, delta, reason, operation_id):
+    def adjust(self, session_id, seconds, delta, reason, operation_id, headcount=None):
         import math
 
         if (
             isinstance(delta, bool)
             or not isinstance(delta, int)
-            or delta == 0
+            or (delta == 0 and headcount is None)
             or abs(delta) > 100000
         ):
             raise ValueError("Enter a non-zero whole-number change.")
+        if headcount is not None and (type(headcount) is not int or not 0 <= headcount <= 100000):
+            raise ValueError("Enter a whole headcount.")
         if not isinstance(reason, str) or not reason.strip() or len(reason) > 300:
             raise ValueError("Enter a reason of 1–300 characters.")
         if not math.isfinite(seconds) or seconds < 0:
@@ -137,6 +160,7 @@ class SiteStore:
                 if (
                     row["session_id"] != session_id
                     or row["delta"] != delta
+                    or row["headcount"] != headcount
                     or row["reason"] != reason.strip()
                 ):
                     raise ValueError("Correction identifier already used.")
@@ -147,7 +171,7 @@ class SiteStore:
             ):
                 raise ValueError("Count not found.")
             db.execute(
-                "INSERT INTO site_adjustments VALUES (?,?,?,?,?,?)",
+                "INSERT INTO site_adjustments VALUES (?,?,?,?,?,?,?)",
                 (
                     operation_id,
                     session_id,
@@ -155,6 +179,7 @@ class SiteStore:
                     delta,
                     reason.strip(),
                     datetime.now(UTC).isoformat(),
+                    headcount,
                 ),
             )
             return dict(
@@ -221,6 +246,15 @@ class SiteStore:
         )
         return {
             **session,
+            "is_test": config.get(
+                "is_test",
+                "test" in session["name"].casefold()
+                or any(
+                    c.get("enabled", True) and c["kind"] == "recording" for c in config["cameras"]
+                ),
+            ),
+            "scheduled_at": config.get("scheduled_at"),
+            "needs_check": needs_check(coverage, adjustments),
             "inflow": entered,
             "outflow": exited,
             "inside": timeline[-1]["inside"],
@@ -235,6 +269,32 @@ class SiteStore:
             "timeline": timeline,
             "configuration": config,
         }
+
+    def recoverable(self, config):
+        """Only the newest, recent, explicitly live count can reopen a camera."""
+        with self.db() as db:
+            rows = db.execute(
+                "SELECT id,status FROM site_sessions ORDER BY started_at DESC"
+            ).fetchall()
+        resume = None
+        for index, row in enumerate(rows):
+            if row["status"] != "counting":
+                continue
+            data = self.get(row["id"])
+            old = data["configuration"]
+            elapsed = (
+                datetime.now(UTC) - datetime.fromisoformat(data["started_at"])
+            ).total_seconds()
+            if (
+                index == 0
+                and old.get("is_test") is False
+                and 0 <= elapsed - data["duration"] < 21600
+                and all(old.get(k) == v for k, v in camera_snapshot(config).items())
+            ):
+                resume = data
+            else:
+                self.finish(data["id"], data["duration"], "interrupted")
+        return resume
 
     def sessions(self):
         with self.db() as db:

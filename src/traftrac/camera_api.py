@@ -194,7 +194,11 @@ def install_camera_api(app, root, media, active, local_origin, web_root, detecto
     async def start_count(payload: dict):
         try:
             session_id = await asyncio.to_thread(
-                manager.start_count, payload.get("name", "Count"), payload.get("initial_inside", 0)
+                manager.start_count,
+                payload.get("name", "Count"),
+                payload.get("initial_inside", 0),
+                payload.get("test", False),
+                payload.get("scheduled_at"),
             )
             return {"session_id": session_id}
         except (ValueError, TimeoutError) as exc:
@@ -212,7 +216,12 @@ def install_camera_api(app, root, media, active, local_origin, web_root, detecto
     async def adjust_count(payload: dict):
         try:
             return await asyncio.to_thread(
-                manager.adjust, payload.get("delta"), payload.get("reason"), payload.get("id")
+                manager.adjust,
+                payload.get("delta"),
+                payload.get("reason"),
+                payload.get("id"),
+                payload.get("headcount"),
+                payload.get("session_id"),
             )
         except (ValueError, TimeoutError) as exc:
             raise HTTPException(409, str(exc) or "Camera service is busy.") from exc

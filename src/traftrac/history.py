@@ -44,6 +44,7 @@ def catalogue(root, site_store, query="", start="", end="", door="", kind=""):
                     "id": session["id"],
                     "key": f"video:{session['id']}",
                     "kind": "video",
+                    "is_test": True,
                     "name": row["name"],
                     "status": session["status"],
                     "started_at": session["recorded_at"] or session["created_at"],
