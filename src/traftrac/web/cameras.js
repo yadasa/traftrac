@@ -11,7 +11,7 @@ const views = new Map();
 let services = { presets: [] };
 let configSaving = false,
   starting = false;
-let setupTesting = false;
+let setupTesting = false, walkSession, walkDoor;
 let noticeUntil = 0;
 let display;
 try {
@@ -163,6 +163,7 @@ function drawGate(ctx, a, b, reverse, w, h, color = "#dceab8") {
   ctx.moveTo(...t);
   ctx.lineTo(t[0] - n[0] * 6 - n[1] * 4, t[1] - n[1] * 6 + n[0] * 4);
   ctx.stroke();
+  TrackSmoother.sides(ctx,m,n);
   for (const [i, p] of [A, B].entries()) {
     ctx.beginPath();
     ctx.arc(...p, 5, 0, Math.PI * 2);
@@ -187,7 +188,7 @@ function renderConfig() {
   const setupSelection = $("setupCamera").value;
   $("setupCamera").replaceChildren(
     ...config.cameras.map((camera) => {
-      const option = element("option", "", camera.name);
+      const option = element("option", "", config.doors.find(d=>d.id===camera.door_id).name+" · "+camera.name);
       option.value = camera.id;
       return option;
     }),
@@ -371,11 +372,32 @@ function applyState(data) {
   $("setupCamera").disabled = busy;
   $("syncViews").disabled = busy || !data.running;
   $("setupCalibrate").disabled = busy || !data.running;
-  $("setupTest").disabled = busy || !data.running || !data.ready;
+  $("setupTest").disabled = busy || !data.ready || !data.cameras.some(c=>c.id===$("setupCamera").value && ["online","ended"].includes(c.status));
   $("setupTest").hidden = data.counting;
   $("setupFinish").hidden = !data.counting;
-  $("setupResult").textContent =
-    `${data.inflow || 0} in · ${data.outflow || 0} out`;
+  const checked = data.doors.find(d=>d.id===walkDoor);
+  const directions = data.events.filter(e=>e.door_id===walkDoor).map(e=>e.direction);
+  const cam=config.cameras.find(c=>c.id===$("setupCamera").value);
+  if(checked && cam?.door_id===walkDoor && data.session_id===walkSession){
+    let verdict;
+    if(checked.inflow>1 || checked.outflow>1) verdict="Extra crossings. Repeat with one person.";
+    else if(directions[0]==="out") verdict="Exit first. Check the arrow and repeat.";
+    else if(directions.join()==="in,out") verdict="Passed both directions.";
+    else if(checked.inflow===1) verdict=data.counting?"Walk back out.":"Exit missing.";
+    else verdict=data.counting?"Walk inside.":"Entry missing.";
+    $("setupResult").textContent=checked.name+" · "+checked.inflow+" in · "+checked.outflow+" out · "+verdict;
+  }else $("setupResult").textContent="Choose a view of the door to test.";
+  if($("setupDialog").open && cam && data.running){
+    const view=views.get(cam.id);
+    if(view?.image.naturalWidth){
+      const target=$("walkPreview");
+      target.hidden=false;
+      const ctx=target.getContext("2d"), r=imageRect(target.width,target.height,view.image.naturalWidth,view.image.naturalHeight);
+      ctx.clearRect(0,0,target.width,target.height);
+      ctx.drawImage(view.image,r.x,r.y,r.w,r.h);
+      if(view.canvas.width)ctx.drawImage(view.canvas,0,0,target.width,target.height);
+    }
+  }else $("walkPreview").hidden=true;
   $("setupSources").textContent =
     `${config.cameras.filter((c) => c.enabled).length} cameras configured`;
   $("adjustmentNote").hidden = !data.adjustment;
@@ -638,7 +660,7 @@ function animate() {
     const ctx = c.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    if (!view.source || !view.image.naturalWidth) continue;
+    if (!view.source || !view.image.naturalWidth || !w || !h) continue;
     const rect = imageRect(
       w,
       h,
@@ -670,7 +692,8 @@ function animate() {
         bh = (y2 - y1) * rect.h;
       ctx.globalAlpha = person.alpha;
       ctx.strokeStyle = "#d9e2d3";
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = 1;
+      TrackSmoother.dot(ctx, person, {...rect,x:0,y:0});
       ctx.strokeRect(x, y, bw, bh);
       if (!display.labels) continue;
       ctx.fillStyle = "#0b3324dd";
@@ -1426,10 +1449,12 @@ $("setupTest").onclick = async () => {
   $("servicePreset").value = "";
   if (latest.cameras) applyState(latest);
   try {
-    await api("/api/site/count/start", {
-      name: "Setup test",
+    walkDoor=config.cameras.find(c=>c.id===$("setupCamera").value).door_id;
+    const result=await api("/api/site/count/start", {
+      name: "Setup test",test:true,
       initial_inside: 0,
     });
+    walkSession=result.session_id;
     setupTesting = true;
   } catch (error) {
     formError("setupError", error);

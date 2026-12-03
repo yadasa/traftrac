@@ -4,6 +4,25 @@ class TrackSmoother {
     this.tracks = new Map();
     this.lastRender = null;
   }
+  static dot(ctx, person, r) {
+    const [x,y] = person.anchor ?? [(person.box[0]+person.box[2])/2,person.box[3]];
+    const clipped=y>=.997-1e-10;
+    ctx.save();
+    ctx.globalAlpha*=clipped?.55:1;
+    ctx.beginPath();
+    ctx.arc(r.x+x*r.w, r.y+Math.min(y*r.h,r.h-5),4,0,2*Math.PI);
+    ctx.fillStyle=clipped?"#b46041":"#16683e";
+    ctx.fill();
+    ctx.strokeStyle="#fff";ctx.lineWidth=2;ctx.stroke();ctx.restore();
+  }
+  static sides(ctx,m,n) {
+    ctx.save();ctx.font="600 11px Arial";ctx.textAlign="center";
+    ctx.fillStyle="#fff";ctx.strokeStyle="#0b3324";ctx.lineWidth=3;
+    for(const [s,label] of [[1,"Inside"],[-1,"Outside"]]){
+      const p=[m[0]+s*n[0]*49,m[1]+s*n[1]*39+3];
+      ctx.strokeText(label,...p);ctx.fillText(label,...p);
+    }ctx.restore();
+  }
   clear() {
     this.tracks.clear();
     this.lastRender = null;
@@ -88,6 +107,7 @@ class TrackSmoother {
       result.push({
         id,
         global_id: t.global_id,
+        anchor: [t.raw[0], t.raw[1]+t.raw[3]/2],
         box: [x - w / 2, y - h / 2, x + w / 2, y + h / 2].map((v) =>
           Math.max(0, Math.min(1, v)),
         ),

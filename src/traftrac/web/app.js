@@ -208,7 +208,7 @@ function gate(rect) {
   ctx.stroke();
   ctx.font = "600 10px Arial";
   ctx.fillStyle = "#f3f0e5";
-  ctx.fillText("IN", tip[0] + 8, tip[1] + 3);
+  TrackSmoother.sides(ctx,mid,n);
   for (const [index, point] of [a, b].entries()) {
     ctx.beginPath();
     ctx.arc(...point, state.editing ? 8 : 4, 0, Math.PI * 2);
@@ -253,7 +253,7 @@ function boxesAt(seconds) {
       return target
         ? {
             ...person,
-            box: person.box.map((v, i) => v + (target.box[i] - v) * ratio),
+            anchor:[(person.box[0]+person.box[2])/2,person.box[3]],box: person.box.map((v, i) => v + (target.box[i] - v) * ratio),
           }
         : person;
     });
@@ -312,10 +312,7 @@ function drawOverlay() {
     );
     ctx.fillStyle = "#f3f0e5";
     ctx.fillText(label, x + 6, y - 6);
-    ctx.beginPath();
-    ctx.arc(x + w / 2, y + h, 2.4, 0, Math.PI * 2);
-    ctx.fillStyle = "#dceab8";
-    ctx.fill();
+    TrackSmoother.dot(ctx, person, rect);
   }
   ctx.globalAlpha = 1;
 }
