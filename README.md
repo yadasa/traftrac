@@ -50,7 +50,7 @@ interface remains in `app.py` for reference; install `.[legacy]` to run it separ
 
 ## Multiple doors and wireless cameras
 
-Open **Cameras & doors**. Add cameras, assign each to a physical door, connect, calibrate,
+Open **Today**. Add cameras, assign each to a physical door, connect, calibrate,
 and start a shared count. Choose one counting view per door, or combine calibrated,
 time-aligned views of the same floor area. Separate doors contribute to one occupancy
 timeline and one starting count.
@@ -77,7 +77,7 @@ measured capture/processing rates, door totals, and reports. See
 The camera requests 1280 × 720 at 30 fps; actual capture depends on the device and browser.
 Camera frames are processed on this computer. Raw webcam video is not recorded. Tracking
 coordinates, crossings, and reports are saved. Keep this tab visible: background-tab
-throttling and sleep can interrupt capture. Cameras & doors provides server-side capture;
+throttling and sleep can interrupt capture. Today provides server-side capture;
 a supervised Windows service and crash recovery remain future work.
 
 ## Smooth playback and real-time tracking
@@ -95,7 +95,7 @@ changes do not add detections or crossing events.
 The live default is YOLOX-S with BoT-SORT and a short-lived torso-color cue. ByteTrack
 and YOLOX-Tiny remain available. A continuity step repairs brief ID fragmentation using
 position and appearance; it cannot establish identity after a long disappearance.
-Video targets 20 tracking updates per second; Cameras & doors targets 15 per view. The actual
+Video targets 20 tracking updates per second; Today targets 15 per view. The actual
 rate depends on the model, GPU/CPU, JPEG capture, and browser. Faster crossings can be missed
 at low tracking rates, even if video display is smooth.
 
@@ -113,7 +113,7 @@ This is a calibrated smoke test, not church-attendance accuracy evidence. See
 ## What the count means
 
 ```text
-estimated_inside(t) = starting_headcount + inflow(t) - outflow(t)
+estimated_inside(t) = starting_headcount + inflow(t) - outflow(t) + corrections(t)
 ```
 
 These are crossing events, including return visits. Occupancy continues after a person
@@ -155,7 +155,7 @@ The CLI still processes recorded files sequentially, with optional annotated vid
 
 Coordinates are fractions of width/height. Use `--reverse`, `--model yolox_tiny`,
 `--max-seconds 15`, or `--recorded-at "2026-12-01T09:00:00-06:00"` as needed.
-`traftrac --help` lists options. USB capture is available on Video and Cameras & doors.
+`traftrac --help` lists options. USB capture is available on Video and Today.
 
 ## Check the build
 
@@ -181,10 +181,12 @@ still need testing. See [tracking research](docs/TRACKING_RESEARCH.md) and
 
 ## Camera workflows and reports
 
-Cameras & doors includes focus view, saved camera order, operator mode, optional track
+Today includes focus view, saved camera order, operator mode, optional track
 labels, USB device names, ONVIF discovery, and a setup test. Calibration has numeric
 coordinates, projected points, and frozen side-by-side views for adjusting delays.
-Service presets save the name, time, baseline, and cameras; operators start counts manually.
+Service presets save the name, time and cameras. Confirm a fresh headcount before each service.
+History excludes tests by default. Compare aligns counts to each scheduled time when supplied.
+See [Operations](docs/OPERATIONS.md) for recovery and [accuracy tests](docs/TEST_FOOTAGE.md#repeatable-doorway-comparison) for the benchmark.
 
 Reports combines camera and video history, filters by name/date/door, compares up to six
 services, and includes per-door totals, intervals, coverage, and corrections. Corrections

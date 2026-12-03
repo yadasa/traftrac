@@ -19,16 +19,17 @@ function pause() {
 }
 function position(seconds) {
   $("clipTime").value = seconds;
-  $("clipClock").textContent = `${seconds.toFixed(1)} s`;
+  $("clipClock").textContent = `${seconds.toFixed(3)} s`;
   for (const view of videos) {
     const t = seconds - view.start_offset,
       inside = t >= 0 && t <= view.duration;
     if (
       Math.abs(
         view.video.currentTime - Math.max(0, Math.min(view.duration, t)),
-      ) > 0.12
+      ) > (playing ? 0.12 : 0.0001)
     )
       view.video.currentTime = Math.max(0, Math.min(view.duration, t));
+    view.video.playbackRate = Number($("speed").value);
     if (playing && inside && view.video.paused)
       view.video.play().catch(() => pause());
     if (!inside) view.video.pause();
@@ -136,9 +137,36 @@ $("playTogether").onclick = () => {
   $("playTogether").textContent = "Pause";
   position(cursor);
 };
+$("speed").onchange = () => {
+  cursor = Number($("clipTime").value);
+  started = performance.now();
+  position(cursor);
+};
+for (const [id, d] of [
+  ["backFrame", -1],
+  ["nextFrame", 1],
+]) {
+  $(id).onclick = () => {
+    pause();
+    const t = Number($("clipTime").value);
+    const times = videos
+      .flatMap((v) => (v.timestamps || []).map((s) => s + v.start_offset))
+      .filter((s) => d * (s - t) > 0.0005);
+    cursor = times.length
+      ? d > 0
+        ? Math.min(...times)
+        : Math.max(...times)
+      : Math.max(
+          Number($("clipTime").min),
+          Math.min(Number($("clipTime").max), t + d / 15),
+        );
+    position(cursor + 0.00001);
+  };
+}
 function tick(now) {
   if (playing) {
-    const seconds = cursor + (now - started) / 1000;
+    const seconds =
+      cursor + (Number($("speed").value) * (now - started)) / 1000;
     position(Math.min(seconds, Number($("clipTime").max)));
     if (seconds >= Number($("clipTime").max)) pause();
   }

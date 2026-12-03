@@ -127,6 +127,7 @@ class ClipArchive:
                 stream.options = {"preset": "ultrafast", "crf": "25", "threads": "1"}
                 stream.time_base = Fraction(1, 1000)
                 stream.codec_context.time_base = Fraction(1, 1000)
+                timestamps = []
                 for timestamp, jpeg in frames:
                     image = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
                     if image is None:
@@ -134,6 +135,7 @@ class ClipArchive:
                     image = cv2.resize(image, (width, height))
                     frame = av.VideoFrame.from_ndarray(image, format="bgr24")
                     frame.pts = round((timestamp - origin) * 1000)
+                    timestamps.append(frame.pts / 1000)
                     frame.time_base = Fraction(1, 1000)
                     for packet in stream.encode(frame):
                         output.mux(packet)
@@ -153,6 +155,7 @@ class ClipArchive:
                     "status": "partial" if partial else "ready",
                     "file": path.name,
                     "start_offset": round(origin - item["timestamp"], 3),
+                    "timestamps": timestamps,
                     "duration": round(frames[-1][0] - origin, 3),
                 }
             )

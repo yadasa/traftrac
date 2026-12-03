@@ -1,5 +1,30 @@
 # Doorway test footage
 
+## Repeatable doorway comparison
+
+Download **Four arrive, two leave** from Test video, then run `python scripts/benchmark.py`.
+It sends the same YOLOX-S detections to three trackers at 12.5 observations per second.
+The six approximate times in `tests/shop3.csv` were marked visually on frames sampled
+every 0.2 seconds near the gate. Feet overlap, so the exact crossing times are uncertain.
+
+ByteTrack, BoT-SORT with short-lived appearance cues, and OC-SORT each matched 4 entries
+and 2 exits within one second. None missed or added a crossing. All ended at 2 inside.
+The largest momentary difference from the reference was 2 people before both exits were
+confirmed. This small staged clip also informed calibration. It cannot establish accuracy
+at a new door or show that one tracker is superior.
+
+On OpenCV 4.x the script also crops the top half of person proposals near the gate.
+An upper-body cascade fired in just 5 of 67 crops. Those hits were not verified. This
+cue is excluded from counts. Missing feet require another view or a later observation.
+
+For other clips, log each crossing in a CSV with `seconds,direction,door` using elapsed
+seconds, `in` or `out`, and the door name from the events export. Run
+`python -m traftrac.accuracy manual.csv events.csv --tolerance 1`. Matching is one to
+one per door and direction. Drift uses raw timestamps, including confirmation delays.
+Use separate clips for calibration and validation. Include close followers, opposing
+traffic, a turnaround and an obstructed view. The unit tests exercise these cases
+with synthetic trajectories.
+
 ## Current player samples
 
 **Four arrive, two leave** is the main bidirectional test: two couples enter the shop,

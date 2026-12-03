@@ -19,6 +19,11 @@ def legacy_data(session, events):
         "inside": timeline[-1]["inside"],
         "peak": max(r["inside"] for r in timeline),
         "duration": session["duration_seconds"],
+        "is_test": True,
+        "started_at": session["recorded_at"] or session["created_at"],
+        "scheduled_at": None,
+        "events": events,
+        "needs_check": False,
         "timeline": timeline,
         "intervals": intervals(events, session["duration_seconds"]),
         "doors": [],
@@ -96,6 +101,11 @@ def comparison(root, site_store, keys):
                     field: data[field]
                     for field in (
                         "name",
+                        "is_test",
+                        "started_at",
+                        "scheduled_at",
+                        "events",
+                        "needs_check",
                         "inflow",
                         "outflow",
                         "inside",

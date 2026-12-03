@@ -1,6 +1,6 @@
 # Operating the prototype
 
-Connect cameras on Cameras & doors, then use Setup to check the door line with an actual
+Connect cameras on Today, then use Setup to check the door line with an actual
 crossing. A primary view counts each door unless calibrated floor fusion is selected.
 Overlapping views need matching floor coordinates and measured delay. A second view
 alone does not establish accurate fusion.
@@ -13,6 +13,15 @@ cameras have not yet been validated.
 Choose a service preset or enter a name and starting headcount. Start creates a new count.
 Presets do not schedule counting. A setup test is saved separately. Finish it before a
 service. Operator mode hides setup. Focus and camera order stay in this browser.
+
+To watch the local server and restart it after a crash, launch `python -m traftrac.supervisor`.
+Windows users can run `scripts/start-at-signin.ps1 -DataDirectory "D:\path\to\data"`
+to launch it after signing in. Remove Traftrac.lnk from the user Startup folder to disable it.
+Startup stays idle unless the latest count was an unfinished live service with a matching
+saved layout and less than six hours since saved progress. Older services and unfinished tests
+are marked interrupted. Restarts begin new anonymous tracks. They preserve committed events
+and record a coverage gap. Use Correct to enter the actual headcount after coverage returns,
+even if the estimate already matches. Open gaps keep the warning active.
 
 The health bar shows camera freshness and storage backlog. Counts enter a bounded
 background journal so slow disk writes do not stall inference. Wait until Saving ends

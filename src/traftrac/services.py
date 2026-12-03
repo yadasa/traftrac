@@ -179,6 +179,8 @@ class ReportExports:
         try:
             cutoff = datetime.now(UTC) - timedelta(hours=self.settings.get()["exports"]["hours"])
             for row in catalogue(self.root, self.store, kind="site"):
+                if row.get("is_test"):
+                    continue
                 if self.stop_event.is_set():
                     manifest["status"] = "interrupted"
                     break

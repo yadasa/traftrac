@@ -73,7 +73,11 @@ def create_app(root: Path | None = None, detector_factory=None):
         return await call_next(request)
 
     @app.get("/")
-    def index():
+    def index(session: str = ""):
+        return FileResponse(WEB_ROOT / ("index.html" if session else "cameras.html"))
+
+    @app.get("/video")
+    def video_page():
         return FileResponse(WEB_ROOT / "index.html")
 
     @app.get("/api/info")

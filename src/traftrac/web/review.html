@@ -14,8 +14,8 @@
       <a href="/" class="wordmark"
         ><span class="brand-symbol">↗</span
         ><span>traftrac<small>THE GARDEN</small></span></a
-      ><a class="nav" href="/">Video</a
-      ><a class="nav" href="/cameras">Cameras &amp; doors</a
+      ><a class="nav" href="/video">Test video</a
+      ><a class="nav" href="/cameras">Today</a
       ><a class="nav" href="/reports">History</a>
     </aside>
     <main id="main">
@@ -27,14 +27,23 @@
       <label class="field">Crossing<select id="crossing"></select></label>
       <div id="clipViews" class="sync-grid"></div>
       <section id="playback" class="site-toolbar" hidden>
-        <button class="button primary" id="playTogether">Play together</button
+        <button id="backFrame" class="button secondary">Previous frame</button
+        ><button id="nextFrame" class="button secondary">Next frame</button>
+        <label
+          >Speed
+          <select id="speed">
+            <option value="1">1×</option>
+            <option value=".5">½×</option>
+            <option value=".25">¼×</option>
+          </select></label
+        ><button class="button primary" id="playTogether">Play together</button
         ><label class="field"
           >Seconds from crossing<input
             id="clipTime"
             type="range"
             min="-2"
             max="2"
-            step="0.01"
+            step="0.001"
             value="-2" /></label
         ><output id="clipClock">−2.0 s</output>
       </section>

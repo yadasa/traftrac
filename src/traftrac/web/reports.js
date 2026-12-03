@@ -16,6 +16,7 @@ async function api(url) {
   return data;
 }
 function compareButton() {
+  $("previewButton").disabled = !selected.size;
   $("compare").disabled = !selected.size;
   $("compare").textContent = selected.size
     ? `Compare ${selected.size} counts`
@@ -32,8 +33,15 @@ async function load() {
   });
   $("message").textContent = "Loading…";
   try {
-    const rows = await api(`/api/history?${query}`);
+    const rows = (await api(`/api/history?${query}`)).filter(
+      (r) => $("tests").checked || !r.is_test,
+    );
     if (sequence !== request) return;
+    if (!$("tests").checked) {
+      for (const r of all) if (r.is_test) selected.delete(r.key);
+      if (compared.some((r) => r.is_test)) $("comparison").hidden = true;
+      compareButton();
+    }
     $("rows").replaceChildren();
     for (const row of rows) {
       const tr = el("tr"),
@@ -54,12 +62,12 @@ async function load() {
       cell.append(checkbox);
       tr.append(cell);
       for (const value of [
-        row.name,
+        (row.is_test ? "Test · " : "") + row.name,
         new Date(row.started_at).toLocaleString(),
         row.inflow,
         row.outflow,
         row.peak,
-        row.status,
+        row.status + (row.needs_check ? " · Headcount unchecked" : ""),
       ])
         tr.append(el("td", value));
       const links = el("td"),
@@ -100,11 +108,38 @@ function draw() {
   $("doorComparison").replaceChildren();
   const measure = $("measure").value,
     occupancy = measure === "inside",
-    duration = Math.max(1, ...compared.map((s) => s.duration));
-  const series = compared.map((s) => (occupancy ? s.timeline : s.intervals));
+    offsets = compared.map((s) =>
+      s.scheduled_at
+        ? (Date.parse(s.started_at) - Date.parse(s.scheduled_at)) / 1000
+        : 0,
+    ),
+    start = Math.min(0, ...offsets),
+    end = Math.max(1, ...compared.map((s, i) => offsets[i] + s.duration)),
+    duration = end - start;
+  const series = compared.map((s, i) => {
+    const offset = offsets[i];
+    if (occupancy)
+      return s.timeline.map((r) => ({ ...r, seconds: r.seconds + offset }));
+    const bins = new Map();
+    function bin(t) {
+      const k = Math.floor(t / 300) * 300;
+      if (!bins.has(k))
+        bins.set(k, { seconds: Math.max(offset, k), inflow: 0, outflow: 0 });
+      return bins.get(k);
+    }
+    for (
+      let t = Math.floor(offset / 300) * 300;
+      t <= offset + s.duration;
+      t += 300
+    )
+      bin(t);
+    for (const e of s.events)
+      bin(e.seconds + offset)[e.direction === "in" ? "inflow" : "outflow"]++;
+    return [...bins.values()];
+  });
   const maximum = Math.max(1, ...series.flat().map((r) => r[measure])),
     minimum = Math.min(0, ...series.flat().map((r) => r[measure]));
-  const x = (t) => 50 + (t / duration) * 910,
+  const x = (t) => 50 + ((t - start) / duration) * 910,
     y = (v) => 210 - ((v - minimum) / (maximum - minimum)) * 185,
     ns = "http://www.w3.org/2000/svg";
   function add(tag, attrs, text) {
@@ -116,7 +151,7 @@ function draw() {
     return e;
   }
   for (let i = 0; i < 5; i++) {
-    const t = (duration * i) / 4;
+    const t = start + (duration * i) / 4;
     add(
       "text",
       { x: x(t), y: 245, "text-anchor": "middle" },
@@ -130,6 +165,14 @@ function draw() {
     );
     add("line", { x1: 50, x2: 960, y1: y(v), y2: y(v), stroke: "#17221b18" });
   }
+  add("line", {
+    x1: x(0),
+    x2: x(0),
+    y1: 22,
+    y2: 210,
+    stroke: "#526156",
+    "stroke-dasharray": "5 3",
+  });
   const colors = [
     "#176740",
     "#9b3c2d",
@@ -141,9 +184,9 @@ function draw() {
   compared.forEach((session, i) => {
     const rows = series[i];
     if (!rows.length) return;
-    let path = `M${x(0)} ${y(rows[0][measure])}`;
+    let path = `M${x(offsets[i])} ${y(rows[0][measure])}`;
     for (const r of rows) path += `H${x(r.seconds)}V${y(r[measure])}`;
-    path += `H${x(session.duration)}`;
+    path += `H${x(offsets[i] + session.duration)}`;
     const p = add("path", {
       d: path,
       fill: "none",
@@ -156,7 +199,7 @@ function draw() {
     p.append(title);
     const label = el(
       "span",
-      `${session.name} · peak ${session.peak} · ${session.inflow} in · ${session.outflow} out`,
+      `${session.is_test ? "Test · " : ""}${session.name} · ${new Date(session.started_at).toLocaleDateString()}${session.scheduled_at ? "" : " · count start"}${session.needs_check ? " · unchecked" : ""} · peak ${session.peak} · ${session.inflow} in · ${session.outflow} out`,
     );
     label.style.borderLeft = `4px solid ${colors[i]}`;
     $("legend").append(label);
@@ -221,6 +264,113 @@ try {
   $("message").textContent = error.message;
 }
 let exportTimer;
+const columns = [
+  "Service",
+  "Start",
+  "Type",
+  "Door",
+  "In",
+  "Out",
+  "Building peak",
+  "Building end",
+  "Headcount check",
+];
+for (const name of columns) {
+  const label = el("label"),
+    box = el("input");
+  box.type = "checkbox";
+  box.checked = true;
+  label.append(box, " " + name + " ");
+  $("fields").append(label);
+}
+let matrix = [],
+  exportRows = [];
+function preview() {
+  const door = $("exportDoor").value;
+  const active = Array.from(
+    $("fields").querySelectorAll("input"),
+    (b) => b.checked,
+  );
+  matrix = [columns];
+  for (const s of exportRows) {
+    for (const d of s.doors.length ? s.doors : [{ ...s, name: "Video" }]) {
+      if (door && d.id !== door) continue;
+      matrix.push([
+        s.name,
+        s.started_at,
+        s.is_test ? "Test" : "Service",
+        d.name,
+        d.inflow,
+        d.outflow,
+        s.peak,
+        s.inside,
+        s.needs_check ? "Due" : "—",
+      ]);
+    }
+  }
+  matrix = matrix.map((r) => r.filter((_, i) => active[i]));
+  $("sample").replaceChildren(
+    ...matrix.slice(0, 11).map((r, i) => {
+      const tr = el("tr");
+      tr.append(...r.map((v) => el(i ? "td" : "th", v)));
+      return tr;
+    }),
+  );
+  $("included").textContent =
+    exportRows.map((r) => (r.is_test ? "Test · " : "") + r.name).join(", ") +
+    " · " +
+    (matrix.length - 1) +
+    " rows" +
+    (matrix.length > 11 ? " · First 10 shown" : "");
+  $("download").disabled =
+    matrix.length < 2 || !matrix[0].length || !$("filename").value.trim();
+}
+$("previewButton").onclick = async () => {
+  try {
+    exportRows = await api(
+      "/api/reports/compare?ids=" + encodeURIComponent([...selected].join(",")),
+    );
+    $("exportDoor").replaceChildren(new Option("All doors", ""));
+    for (const [id, name] of new Map(
+      exportRows.flatMap((s) => s.doors.map((d) => [d.id, d.name])),
+    ))
+      $("exportDoor").add(new Option(name, id));
+    $("exportDoor").value = $("door").value;
+    preview();
+    $("preview").showModal();
+  } catch (e) {
+    $("message").textContent = e.message;
+  }
+};
+$("preview").oninput = preview;
+$("download").onclick = () => {
+  const escape = (v) =>
+    '"' +
+    ((typeof v === "string" && /^\s*[=+@-]/.test(v) ? "'" : "") + v).replaceAll(
+      '"',
+      '""',
+    ) +
+    '"';
+  const url = URL.createObjectURL(
+    new Blob(
+      ["\uFEFF" + matrix.map((r) => r.map(escape).join(",")).join("\r\n")],
+      { type: "text/csv;charset=utf-8" },
+    ),
+  );
+  const a = el("a");
+  a.href = url;
+  a.download =
+    $("filename")
+      .value.replace(/\.csv$/i, "")
+      .replace(/[^\w .-]/g, "_") + ".csv";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  $("preview").close();
+};
+$("kind").onchange = () => {
+  if ($("kind").value === "video") $("tests").checked = true;
+  load();
+};
 async function mutate(url, body, method = "POST") {
   const r = await fetch(url, {
       method,

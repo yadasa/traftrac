@@ -11,7 +11,9 @@ const views = new Map();
 let services = { presets: [] };
 let configSaving = false,
   starting = false;
-let setupTesting = false, walkSession, walkDoor;
+let setupTesting = false,
+  walkSession,
+  walkDoor;
 let noticeUntil = 0;
 let display;
 try {
@@ -39,7 +41,10 @@ function applyDisplay() {
   for (const item of Dashboard.ordered(config?.cameras || [], display.order)) {
     const view = views.get(item.id);
     if (!view) continue;
-    $("cameras").append(view.card);
+    $("group_" + item.door_id).append(view.card);
+    $("group_" + item.door_id).parentElement.hidden =
+      !!display.focused &&
+      views.get(display.focused)?.camera.door_id !== item.door_id;
     view.card.hidden = !!display.focused && display.focused !== item.id;
     view.focus.textContent =
       display.focused === item.id ? "All cameras" : "Focus";
@@ -54,7 +59,11 @@ function moveView(cameraId, delta) {
     (c) => c.id,
   );
   const index = list.indexOf(cameraId),
-    target = index + delta;
+    siblings = list.filter(
+      (id) =>
+        views.get(id).camera.door_id === views.get(cameraId).camera.door_id,
+    ),
+    target = list.indexOf(siblings[siblings.indexOf(cameraId) + delta]);
   if (index < 0 || target < 0 || target >= list.length) return;
   [list[index], list[target]] = [list[target], list[index]];
   display.order = list;
@@ -163,7 +172,7 @@ function drawGate(ctx, a, b, reverse, w, h, color = "#dceab8") {
   ctx.moveTo(...t);
   ctx.lineTo(t[0] - n[0] * 6 - n[1] * 4, t[1] - n[1] * 6 + n[0] * 4);
   ctx.stroke();
-  TrackSmoother.sides(ctx,m,n);
+  TrackSmoother.sides(ctx, m, n);
   for (const [i, p] of [A, B].entries()) {
     ctx.beginPath();
     ctx.arc(...p, 5, 0, Math.PI * 2);
@@ -188,7 +197,13 @@ function renderConfig() {
   const setupSelection = $("setupCamera").value;
   $("setupCamera").replaceChildren(
     ...config.cameras.map((camera) => {
-      const option = element("option", "", config.doors.find(d=>d.id===camera.door_id).name+" · "+camera.name);
+      const option = element(
+        "option",
+        "",
+        config.doors.find((d) => d.id === camera.door_id).name +
+          " · " +
+          camera.name,
+      );
       option.value = camera.id;
       return option;
     }),
@@ -196,6 +211,15 @@ function renderConfig() {
   if (config.cameras.some((c) => c.id === setupSelection))
     $("setupCamera").value = setupSelection;
   for (const door of config.doors) {
+    const section = element("section", "door-views"),
+      title = element("h2", "door-title", door.name),
+      totals = element("span"),
+      grid = element("div", "camera-grid");
+    grid.id = "group_" + door.id;
+    totals.id = "totals_" + door.id;
+    title.append(totals);
+    section.append(title, grid);
+    $("cameras").append(section);
     const card = element("article", "door-card"),
       header = element("header"),
       name = element("h3", "", door.name),
@@ -227,7 +251,7 @@ function renderConfig() {
       label = element("div"),
       name = element("h3", "", camera.name),
       door = config.doors.find((d) => d.id === camera.door_id);
-    label.append(name, element("small", "", door?.name || ""));
+    label.append(name);
     const tools = element("div", "camera-tools"),
       cal = element("button", "button small secondary", "Calibrate"),
       edit = element("button", "button small secondary", "Edit"),
@@ -256,14 +280,22 @@ function renderConfig() {
       offline = element("div", "camera-offline", "Disconnected");
     canvas.setAttribute("aria-hidden", "true");
     image.alt = camera.name;
-    picture.append(image, canvas, offline);
+    const full = element("button", "button small secondary", "Full screen"),
+      badge = element("span", "live-badge"),
+      warning = element("div", "feed-warning");
+    full.onclick = () =>
+      picture.requestFullscreen().catch((e) => notice(e.message, true));
+    tools.append(full);
+    picture.append(image, canvas, offline, badge, warning);
     const footer = element("div", "camera-meta"),
       status = element("span", "camera-status", "Disconnected"),
       stats = element("span", "", camera.enabled ? "" : "Disabled");
     footer.append(status, stats);
     card.append(header, picture, footer);
-    $("cameras").append(card);
+    $("group_" + camera.door_id).append(card);
     views.set(camera.id, {
+      badge,
+      warning,
       camera,
       card,
       focus,
@@ -328,6 +360,17 @@ function drawFloor(svg, door, points, observations = []) {
 let lastEvents = "",
   lastChart = 0;
 function applyState(data) {
+  if (
+    data.counting &&
+    (!latest.counting || latest.session_id !== data.session_id)
+  ) {
+    display.labels = !!data.is_test;
+    $("showLabels").checked = display.labels;
+  }
+  if (latest.counting && !data.counting) {
+    $("baseline").value = "";
+    $("testCount").checked = !!latest.is_test;
+  }
   latest = data;
   const busy =
     data.counting ||
@@ -363,6 +406,69 @@ function applyState(data) {
     $("connection").textContent = "Starting count…";
   else if (data.configuring || configSaving)
     $("connection").textContent = "Updating cameras…";
+  const recording = enabled.some((c) => c.kind === "recording");
+  if (recording) $("testCount").checked = true;
+  $("testCount").disabled = busy || recording;
+  $("serviceLabel").textContent =
+    ($("testCount").checked ? "Test · " : "") +
+    ($("countName").value || "Service") +
+    " " +
+    $("scheduled").value;
+  $("serviceOptions").hidden = data.counting;
+  document.body.classList.toggle("counting", data.counting);
+  $("adjustCount").hidden = !data.counting;
+  $("peak").textContent = data.session_id ? data.peak : "—";
+  $("uncertain").hidden = !data.needs_check && data.inside >= 0;
+  const phase =
+    data.error || data.storage_error
+      ? "Interrupted"
+      : data.saving
+        ? "Saving"
+        : data.counting
+          ? data.is_test
+            ? "Test · Counting"
+            : "Counting"
+          : data.running
+            ? "Preview"
+            : "Disconnected";
+  const now = new Date(),
+    hm = now.toTimeString().slice(0, 5);
+  const next = services.presets
+    .filter((p) => p.time >= hm)
+    .sort((a, b) => a.time.localeCompare(b.time))[0];
+  const ready = config.doors.filter((d) => {
+    const cams = enabled.filter((c) => c.door_id === d.id);
+    return (
+      cams.length &&
+      cams.every(
+        (c) =>
+          data.cameras.some(
+            (v) =>
+              v.id === c.id &&
+              v.status === "online" &&
+              !v.issue &&
+              v.age_ms < 1500 &&
+              v.sequence !== undefined,
+          ) &&
+          (d.mode !== "fused" || c.floor_points?.length === 4),
+      )
+    );
+  }).length;
+  $("today").textContent = [
+    data.name ||
+      (next
+        ? "Next saved time · " + next.name + " " + next.time
+        : now.toLocaleDateString([], {
+            weekday: "long",
+            month: "short",
+            day: "numeric",
+          })),
+    config.doors.length === 1
+      ? ready
+        ? "Door ready"
+        : "Check door"
+      : ready + "/" + config.doors.length + " doors ready",
+  ].join(" · ");
   $("adjustCount").disabled = !data.counting;
   $("setup").disabled = busy;
   $("servicePreset").disabled = busy;
@@ -372,34 +478,66 @@ function applyState(data) {
   $("setupCamera").disabled = busy;
   $("syncViews").disabled = busy || !data.running;
   $("setupCalibrate").disabled = busy || !data.running;
-  $("setupTest").disabled = busy || !data.ready || !data.cameras.some(c=>c.id===$("setupCamera").value && ["online","ended"].includes(c.status));
+  $("setupTest").disabled =
+    busy ||
+    !data.ready ||
+    !data.cameras.some(
+      (c) =>
+        c.id === $("setupCamera").value &&
+        ["online", "ended"].includes(c.status),
+    );
   $("setupTest").hidden = data.counting;
   $("setupFinish").hidden = !data.counting;
-  const checked = data.doors.find(d=>d.id===walkDoor);
-  const directions = data.events.filter(e=>e.door_id===walkDoor).map(e=>e.direction);
-  const cam=config.cameras.find(c=>c.id===$("setupCamera").value);
-  if(checked && cam?.door_id===walkDoor && data.session_id===walkSession){
+  const checked = data.doors.find((d) => d.id === walkDoor);
+  const directions = data.events
+    .filter((e) => e.door_id === walkDoor)
+    .map((e) => e.direction);
+  const cam = config.cameras.find((c) => c.id === $("setupCamera").value);
+  if (checked && cam?.door_id === walkDoor && data.session_id === walkSession) {
     let verdict;
-    if(checked.inflow>1 || checked.outflow>1) verdict="Extra crossings. Repeat with one person.";
-    else if(directions[0]==="out") verdict="Exit first. Check the arrow and repeat.";
-    else if(directions.join()==="in,out") verdict="Passed both directions.";
-    else if(checked.inflow===1) verdict=data.counting?"Walk back out.":"Exit missing.";
-    else verdict=data.counting?"Walk inside.":"Entry missing.";
-    $("setupResult").textContent=checked.name+" · "+checked.inflow+" in · "+checked.outflow+" out · "+verdict;
-  }else $("setupResult").textContent="Choose a view of the door to test.";
-  if($("setupDialog").open && cam && data.running){
-    const view=views.get(cam.id);
-    if(view?.image.naturalWidth){
-      const target=$("walkPreview");
-      target.hidden=false;
-      const ctx=target.getContext("2d"), r=imageRect(target.width,target.height,view.image.naturalWidth,view.image.naturalHeight);
-      ctx.clearRect(0,0,target.width,target.height);
-      ctx.drawImage(view.image,r.x,r.y,r.w,r.h);
-      if(view.canvas.width)ctx.drawImage(view.canvas,0,0,target.width,target.height);
+    if (checked.inflow > 1 || checked.outflow > 1)
+      verdict = "Extra crossings. Repeat with one person.";
+    else if (directions[0] === "out")
+      verdict = "Exit first. Check the arrow and repeat.";
+    else if (directions.join() === "in,out")
+      verdict = "Passed both directions.";
+    else if (checked.inflow === 1)
+      verdict = data.counting ? "Walk back out." : "Exit missing.";
+    else verdict = data.counting ? "Walk inside." : "Entry missing.";
+    $("setupResult").textContent =
+      checked.name +
+      " · " +
+      checked.inflow +
+      " in · " +
+      checked.outflow +
+      " out · " +
+      verdict;
+  } else
+    $("setupResult").textContent = cam
+      ? "Ready to test " + config.doors.find((d) => d.id === cam.door_id).name
+      : "Choose a camera.";
+  if ($("setupDialog").open && cam && data.running) {
+    const view = views.get(cam.id);
+    if (view?.image.naturalWidth) {
+      const target = $("walkPreview");
+      target.hidden = false;
+      const ctx = target.getContext("2d"),
+        r = imageRect(
+          target.width,
+          target.height,
+          view.image.naturalWidth,
+          view.image.naturalHeight,
+        );
+      ctx.clearRect(0, 0, target.width, target.height);
+      ctx.drawImage(view.image, r.x, r.y, r.w, r.h);
+      if (view.canvas.width)
+        ctx.drawImage(view.canvas, 0, 0, target.width, target.height);
     }
-  }else $("walkPreview").hidden=true;
+  } else $("walkPreview").hidden = true;
   $("setupSources").textContent =
-    `${config.cameras.filter((c) => c.enabled).length} cameras configured`;
+    enabled.length === 1
+      ? "1 camera enabled"
+      : enabled.length + " cameras enabled";
   $("adjustmentNote").hidden = !data.adjustment;
   $("adjustmentNote").textContent =
     `Corrections: ${data.adjustment > 0 ? "+" : ""}${data.adjustment || 0}`;
@@ -427,6 +565,13 @@ function applyState(data) {
       }),
     );
   }
+  if (!data.session_id) $("inside").textContent = "—";
+  $("inside").parentElement.querySelector("span").textContent =
+    data.session_id && !data.counting
+      ? data.is_test
+        ? "Last test"
+        : "Last count"
+      : "Estimated inside";
   $("connect").hidden = data.running;
   $("disconnect").hidden = !data.running;
   $("start").hidden = data.counting;
@@ -436,7 +581,7 @@ function applyState(data) {
   for (const button of $("doors").querySelectorAll("button"))
     button.disabled = busy;
   for (const field of [
-    "baseline",
+    "scheduled",
     "countName",
     "addCamera",
     "addDoor",
@@ -448,6 +593,45 @@ function applyState(data) {
     if (!view) continue;
     view.source = camera;
     const isOnline = camera.status === "online";
+    const gap = data.coverage?.find(
+      (g) => g.camera_id === camera.id && g.end == null,
+    );
+    if (!isOnline && data.running) view.lost ??= performance.now();
+    else view.lost = null;
+    if (camera.boxes?.some((b) => b.box[3] >= 0.997))
+      view.clipped = performance.now();
+    const issue = gap?.kind || camera.issue;
+    const message =
+      !isOnline &&
+      data.running &&
+      view.camera.enabled &&
+      camera.status !== "ended"
+        ? "Offline " +
+          timeLabel(
+            gap
+              ? data.seconds - gap.start
+              : (performance.now() - view.lost) / 1000,
+          ) +
+          " · Check power or connection"
+        : {
+            alignment: "Views disagree · Check floor corners",
+            timing: "Views out of sync · Check delay",
+            slow: "Tracking slow · Lower resolution",
+            stale: "Frames delayed · Check connection",
+          }[issue] ||
+          (performance.now() - view.clipped < 700
+            ? "Feet cut off · Tilt camera down"
+            : "");
+    view.warning.textContent = message;
+    view.warning.hidden = !message;
+    view.badge.textContent =
+      phase +
+      (data.counting
+        ? " · " +
+          data.inside +
+          " inside" +
+          (data.needs_check ? " · Check headcount" : "")
+        : "");
     view.status.textContent = camera.status;
     view.status.classList.toggle("online", isOnline);
     view.offline.hidden = isOnline || camera.status === "ended";
@@ -473,6 +657,13 @@ function applyState(data) {
     }
   }
   for (const door of data.doors) {
+    const totals = $("totals_" + door.id);
+    if (totals)
+      totals.textContent =
+        phase +
+        (data.session_id
+          ? " · " + door.inflow + " in · " + door.outflow + " out"
+          : "");
     const row = $(`door_counts_${door.id}`);
     if (row) row.textContent = `${door.inflow} in · ${door.outflow} out`;
     const spec = config.doors.find((d) => d.id === door.id),
@@ -544,7 +735,10 @@ function applyState(data) {
       $("events").append(li);
     }
   }
-  if (performance.now() - lastChart > 400) {
+  if (
+    performance.now() - lastChart > 750 &&
+    !$("timeline").querySelector("a:hover,a:focus")
+  ) {
     drawTimeline(data.timeline);
     lastChart = performance.now();
   }
@@ -558,6 +752,13 @@ function applyState(data) {
     $("bundle").href = `/api/site/sessions/${data.session_id}/bundle.zip`;
   }
 }
+function clock(t) {
+  return latest.started_at && !latest.is_test
+    ? new Date(Date.parse(latest.started_at) + t * 1000).toLocaleTimeString()
+    : timeLabel(t);
+}
+const chartEvents = new Map();
+let chartSession;
 function drawTimeline(rows) {
   const svg = $("timeline");
   svg.replaceChildren();
@@ -577,7 +778,59 @@ function drawTimeline(rows) {
     for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
     if (text !== undefined) el.textContent = text;
     svg.append(el);
+    return el;
   };
+  if (latest.session_id !== chartSession) {
+    chartEvents.clear();
+    const sid = (chartSession = latest.session_id);
+    if (sid && latest.events.length >= 100)
+      fetch("/api/site/sessions/" + sid)
+        .then((r) => r.json())
+        .then((data) => {
+          if (chartSession === sid)
+            for (const e of data.events || []) chartEvents.set(e.id, e);
+        })
+        .catch(() => {});
+  }
+  for (const e of latest.events || []) chartEvents.set(e.id, e);
+  $("marks").textContent = [
+    latest.coverage?.length ? "Clay · coverage gap" : "",
+    latest.adjustments?.length ? "Dashed · correction" : "",
+    latest.review_clips ? "Dot · review" : "",
+  ]
+    .filter(Boolean)
+    .join("   ");
+  for (const g of latest.coverage || []) {
+    const stop = g.end ?? latest.seconds;
+    if (stop < start) continue;
+    const mark = add("rect", {
+      x: x(g.start),
+      width: Math.max(3, x(stop) - x(g.start)),
+      y: 22,
+      height: 135,
+      fill: "#99433144",
+    });
+    const title = add(
+      "title",
+      {},
+      g.kind + " · " + clock(g.start) + " – " + clock(stop),
+    );
+    mark.append(title);
+  }
+  for (const a of latest.adjustments || [])
+    if (a.seconds >= start) {
+      const line = add("line", {
+        x1: x(a.seconds),
+        x2: x(a.seconds),
+        y1: 20,
+        y2: 155,
+        stroke: "#824736",
+        "stroke-dasharray": "5 3",
+      });
+      line.append(
+        add("title", {}, clock(a.seconds) + " · " + a.delta + " · " + a.reason),
+      );
+    }
   for (let i = 0; i < 5; i++) {
     const value = minimum + ((maximum - minimum) * i) / 4;
     add("line", {
@@ -610,6 +863,26 @@ function drawTimeline(rows) {
     stroke: "#176740",
     "stroke-width": 2.5,
   });
+  if (latest.review_clips)
+    for (const e of chartEvents.values()) {
+      if (e.seconds < start) continue;
+      const name = clock(e.seconds) + " · " + e.direction;
+      const link = add("a", {
+        href: "/review?session=" + chartSession + "&event=" + e.id,
+        target: "_blank",
+        rel: "noopener",
+        "aria-label": name,
+      });
+      link.append(
+        add("title", {}, name),
+        add("circle", {
+          cx: x(e.seconds),
+          cy: e.direction === "in" ? 15 : 165,
+          r: 6,
+          fill: "#21533f",
+        }),
+      );
+    }
   for (let i = 0; i < 6; i++)
     add(
       "text",
@@ -620,7 +893,7 @@ function drawTimeline(rows) {
         fill: "#526156",
         "font-size": 11,
       },
-      timeLabel(start + ((duration - start) * i) / 5),
+      clock(start + ((duration - start) * i) / 5),
     );
   $("chartCursor").min = Math.floor(start);
   $("chartCursor").max = Math.ceil(duration);
@@ -629,7 +902,7 @@ function drawTimeline(rows) {
 function inspectTime(seconds) {
   const row = Dashboard.atTime(latest.timeline || [], seconds);
   $("chartReading").textContent =
-    `${timeLabel(seconds)} · ${row?.inside ?? 0} inside · ${row?.inflow ?? 0} in · ${row?.outflow ?? 0} out`;
+    `${clock(seconds)} · ${row?.inside ?? 0} inside · ${row?.inflow ?? 0} in · ${row?.outflow ?? 0} out`;
 }
 $("chartCursor").oninput = (event) => inspectTime(Number(event.target.value));
 $("chartWindow").onchange = () => drawTimeline(latest.timeline);
@@ -670,18 +943,39 @@ function animate() {
     ctx.save();
     ctx.translate(rect.x, rect.y);
     const door = config.doors.find((d) => d.id === view.camera.door_id);
-    if (
-      door?.mode === "primary" &&
+    const gate =
+      view.source.gate ||
+      (door?.mode === "primary" &&
       (!door.primary_camera || door.primary_camera === view.camera.id)
-    )
-      drawGate(
-        ctx,
-        view.camera.line_start,
-        view.camera.line_end,
-        view.camera.reverse,
-        rect.w,
-        rect.h,
-      );
+        ? view.camera
+        : null);
+    if (gate) {
+      const a = gate.line_start,
+        b = gate.line_end;
+      drawGate(ctx, a, b, gate.reverse, rect.w, rect.h);
+      const recent = latest.counting
+        ? latest.events.filter(
+            (e) =>
+              e.door_id === door.id &&
+              latest.seconds - e.seconds - view.camera.latency_ms / 1000 < 1.2,
+          )
+        : [];
+      if (recent.length) {
+        const n = recent.filter((e) => e.direction === "in").length,
+          m = recent.length - n;
+        const label = [n ? "+" + n + " in" : "", m ? "−" + m + " out" : ""]
+          .filter(Boolean)
+          .join("  ");
+        const x = ((a[0] + b[0]) * rect.w) / 2,
+          y = ((a[1] + b[1]) * rect.h) / 2;
+        ctx.font = "bold 14px Arial";
+        const size = ctx.measureText(label).width;
+        ctx.fillStyle = "#154938";
+        ctx.fillRect(x - size / 2 - 6, y - 12, size + 12, 24);
+        ctx.fillStyle = "white";
+        ctx.fillText(label, x - size / 2, y + 5);
+      }
+    }
     for (const person of view.motion.at(
       performance.now() / 1000 - view.offset - view.camera.latency_ms / 1000,
     )) {
@@ -693,7 +987,7 @@ function animate() {
       ctx.globalAlpha = person.alpha;
       ctx.strokeStyle = "#d9e2d3";
       ctx.lineWidth = 1;
-      TrackSmoother.dot(ctx, person, {...rect,x:0,y:0});
+      TrackSmoother.dot(ctx, person, { ...rect, x: 0, y: 0 });
       ctx.strokeRect(x, y, bw, bh);
       if (!display.labels) continue;
       ctx.fillStyle = "#0b3324dd";
@@ -713,6 +1007,15 @@ function connectState() {
   );
   socket.onmessage = (event) => applyState(JSON.parse(event.data));
   socket.onclose = () => {
+    for (const v of views.values()) {
+      v.badge.textContent = "Interrupted";
+      v.image.removeAttribute("src");
+      v.source = null;
+      v.sequence = -1;
+      v.motion = new TrackSmoother();
+    }
+    $("connection").textContent = "Interrupted";
+    $("adjustCount").disabled = true;
     notice("Connection lost. Reconnecting…", true);
     retry = setTimeout(connectState, 1500);
   };
@@ -1394,7 +1697,7 @@ $("servicePreset").onchange = async () => {
     }
     await saveConfig(draft);
     $("countName").value = preset.name;
-    $("baseline").value = preset.initial_inside;
+    $("scheduled").value = preset.time;
   } catch (error) {
     notice(error.message, true);
   }
@@ -1412,7 +1715,7 @@ $("presetForm").onsubmit = async (event) => {
     await api("/api/services/presets", {
       name: $("presetName").value,
       time: $("presetTime").value,
-      initial_inside: Number($("baseline").value),
+      initial_inside: 0,
       cameras: config.cameras.filter((c) => c.enabled).map((c) => c.id),
     });
     await loadServices();
@@ -1449,12 +1752,15 @@ $("setupTest").onclick = async () => {
   $("servicePreset").value = "";
   if (latest.cameras) applyState(latest);
   try {
-    walkDoor=config.cameras.find(c=>c.id===$("setupCamera").value).door_id;
-    const result=await api("/api/site/count/start", {
-      name: "Setup test",test:true,
+    walkDoor = config.cameras.find(
+      (c) => c.id === $("setupCamera").value,
+    ).door_id;
+    const result = await api("/api/site/count/start", {
+      name: "Setup test",
+      test: true,
       initial_inside: 0,
     });
-    walkSession=result.session_id;
+    walkSession = result.session_id;
     setupTesting = true;
   } catch (error) {
     formError("setupError", error);
@@ -1485,7 +1791,7 @@ $("setupDialog").addEventListener("cancel", (event) => {
 $("setupDialog").addEventListener("close", () => {
   setupTesting = false;
 });
-for (const key of ["countName", "baseline"])
+for (const key of ["countName"])
   $(key).addEventListener("input", () => {
     $("servicePreset").value = "";
   });
@@ -1599,10 +1905,27 @@ $("saveDelays").onclick = async () => {
     formError("syncError", error);
   }
 };
-let correctionId;
+let correctionId, correctionBase, correctionSession;
+$("adjustDelta").oninput = () => {
+  const value = $("adjustDelta").value,
+    change = Number(value) - correctionBase;
+  $("difference").textContent =
+    value === ""
+      ? ""
+      : correctionBase +
+        " → " +
+        value +
+        " (" +
+        (change > 0 ? "+" : "") +
+        change +
+        ")";
+};
 $("adjustCount").onclick = () => {
   correctionId = crypto.randomUUID();
-  $("adjustDelta").value = 1;
+  correctionBase = latest.inside;
+  correctionSession = latest.session_id;
+  $("adjustDelta").value = "";
+  $("difference").textContent = correctionBase + " estimated";
   $("adjustReason").value = "";
   formError("adjustError");
   $("adjustDialog").showModal();
@@ -1614,7 +1937,9 @@ $("adjustForm").onsubmit = async (event) => {
   try {
     await api("/api/site/count/adjust", {
       id: correctionId,
-      delta: Number($("adjustDelta").value),
+      delta: Number($("adjustDelta").value) - correctionBase,
+      headcount: Number($("adjustDelta").value),
+      session_id: correctionSession,
       reason: $("adjustReason").value,
     });
     $("adjustDialog").close();
@@ -1659,7 +1984,22 @@ for (const [key, path] of [
       button.disabled = false;
     }
   };
-$("start").onclick = async () => {
+$("start").onclick = () => {
+  $("baseline").value = "";
+  $("startInfo").textContent =
+    ($("testCount").checked ? "Test" : "Service") +
+    " · " +
+    $("countName").value +
+    " · " +
+    $("today").textContent.split(" · ").at(-1);
+  $("startDialog").showModal();
+};
+$("empty").onclick = () => {
+  $("baseline").value = 0;
+};
+$("beginForm").onsubmit = async (event) => {
+  event.preventDefault();
+  $("startDialog").close();
   if (starting) return;
   starting = true;
   const button = $("start");
@@ -1668,6 +2008,16 @@ $("start").onclick = async () => {
   try {
     await api("/api/site/count/start", {
       name: $("countName").value,
+      test: $("testCount").checked,
+      scheduled_at: $("scheduled").value
+        ? new Date(
+            new Date().setHours(
+              ...$("scheduled").value.split(":").map(Number),
+              0,
+              0,
+            ),
+          ).toISOString()
+        : null,
       initial_inside: Number($("baseline").value),
     });
     notice();

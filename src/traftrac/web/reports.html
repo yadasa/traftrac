@@ -14,8 +14,8 @@
       <a href="/" class="wordmark"
         ><span class="brand-symbol">↗</span
         ><span>traftrac<small>THE GARDEN</small></span></a
-      ><a class="nav" href="/">Video</a
-      ><a class="nav" href="/cameras">Cameras &amp; doors</a
+      ><a class="nav" href="/video">Test video</a
+      ><a class="nav" href="/cameras">Today</a
       ><a class="nav active" href="/reports">History</a>
     </aside>
     <main id="main">
@@ -28,7 +28,36 @@
           </button>
         </div>
       </header>
+      <dialog id="preview">
+        <form method="dialog">
+          <h2>Export counts</h2>
+          <p id="included"></p>
+          <label class="field">Door<select id="exportDoor"></select></label>
+          <fieldset id="fields"><legend>Columns</legend></fieldset>
+          <label class="field"
+            >File name<input id="filename" value="attendance" maxlength="80"
+          /></label>
+          <div class="table-scroll"><table id="sample"></table></div>
+          <div class="dialog-actions">
+            <button class="button secondary">Cancel</button>
+            <button type="button" class="button primary" id="download">
+              Save CSV
+            </button>
+          </div>
+        </form>
+      </dialog>
       <form id="filters" class="report-filters">
+        <label class="check"
+          ><input type="checkbox" id="tests" />Include tests</label
+        >
+        <button
+          type="button"
+          class="button secondary"
+          id="previewButton"
+          disabled
+        >
+          Export selected
+        </button>
         <label class="field">Search<input id="search" type="search" /></label
         ><label class="field">From<input id="from" type="date" /></label
         ><label class="field">To<input id="to" type="date" /></label
@@ -80,9 +109,11 @@
           id="comparisonChart"
           viewBox="0 0 1000 260"
           role="img"
-          aria-label="Selected counts compared by minutes from start"
+          aria-label="Selected counts compared by minutes from service time"
         ></svg>
-        <p class="chart-caption">Minutes from start</p>
+        <p class="chart-caption">
+          Minutes from service time · 0 marks the start
+        </p>
         <div id="legend" class="report-legend"></div>
         <div id="doorComparison" class="table-scroll"></div>
       </section>

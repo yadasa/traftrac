@@ -3,9 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Cameras · Traftrac</title>
+    <title>Today · Traftrac</title>
     <link rel="stylesheet" href="/static/style.css" />
     <link rel="stylesheet" href="/static/cameras.css" />
+    <link rel="stylesheet" href="/static/today.css" />
     <script src="/static/motion.js" defer></script>
     <script src="/static/dashboard-utils.js" defer></script>
     <script type="module" src="/static/cameras.js"></script>
@@ -16,13 +17,16 @@
       <a href="/" class="wordmark" aria-label="Traftrac home"
         ><span class="brand-symbol">↗</span
         ><span>traftrac<small>THE GARDEN</small></span></a
-      ><a class="nav" href="/">Video</a
-      ><a class="nav active" href="/cameras">Cameras &amp; doors</a
+      ><a class="nav" href="/video">Test video</a
+      ><a class="nav active" href="/cameras">Today</a
       ><button class="nav" id="history">History</button>
     </aside>
     <main id="main">
       <header class="page-header">
-        <h1>Cameras</h1>
+        <div>
+          <h1>Today</h1>
+          <p id="today"></p>
+        </div>
         <div class="header-actions">
           <span class="status" id="connection">Disconnected</span
           ><button
@@ -39,62 +43,85 @@
           ><button class="button primary" id="addCamera">Add camera</button>
         </div>
       </header>
-      <section class="metrics" aria-label="Attendance">
-        <article class="metric inside">
-          <span>Inside (estimate)</span><strong id="inside">0</strong>
-          <small id="adjustmentNote" hidden></small>
-        </article>
-        <article class="metric">
-          <span>In</span><strong id="inflow">0</strong>
-        </article>
-        <article class="metric">
-          <span>Out</span><strong id="outflow">0</strong>
-        </article>
-      </section>
-      <div class="notice" id="notice" role="status" hidden></div>
-      <div id="healthBar" class="health-bar" aria-label="Camera health"></div>
-      <div class="view-options">
-        <label class="check"
-          ><input id="showLabels" type="checkbox" checked />Track numbers</label
-        >
-        <button class="text-button" id="resetLayout">Reset layout</button>
-        <button class="text-button" id="leaveFocus" hidden>All cameras</button>
-      </div>
-      <section class="site-toolbar">
-        <label class="field setup-control"
-          >Service<select id="servicePreset">
-            <option value="">Custom count</option>
-          </select></label
-        >
-        <label class="field"
-          >Name<input
-            id="countName"
-            value="Sunday gathering"
-            maxlength="150" /></label
-        ><label class="field compact"
-          >Starting count<input
-            type="number"
-            id="baseline"
-            min="0"
-            step="1"
-            value="0"
-        /></label>
-        <div class="toolbar-buttons">
-          <button class="button secondary" id="connect">Connect cameras</button
-          ><button class="button secondary" id="disconnect" hidden>
-            Disconnect</button
-          ><button class="button primary" id="start" disabled>
-            Start count</button
-          ><button class="button secondary" id="stop" hidden>Stop count</button>
-          <button class="button secondary" id="adjustCount" disabled>
-            Correct count
-          </button>
-          <button class="text-button setup-control" id="savePreset">
-            Save service
-          </button>
+      <div class="monitor">
+        <div class="summary-panel">
+          <section class="metrics" aria-label="Attendance">
+            <article class="metric inside">
+              <span>Inside (estimate)</span><strong id="inside">0</strong>
+              <small id="uncertain" hidden>Check headcount</small
+              ><button class="button small" id="adjustCount" hidden>
+                Correct</button
+              ><small id="adjustmentNote" hidden></small>
+            </article>
+            <article class="metric">
+              <span>In</span><strong id="inflow">0</strong>
+            </article>
+            <article class="metric">
+              <span>Out</span><strong id="outflow">0</strong>
+            </article>
+            <article class="metric">
+              <span>Peak</span><strong id="peak">0</strong>
+            </article>
+          </section>
+          <div class="notice" id="notice" role="status" hidden></div>
+          <div
+            id="healthBar"
+            class="health-bar"
+            aria-label="Camera health"
+          ></div>
+          <div class="view-options">
+            <label class="check"
+              ><input id="showLabels" type="checkbox" checked />Track
+              numbers</label
+            >
+            <button class="text-button" id="resetLayout">Reset layout</button>
+            <button class="text-button" id="leaveFocus" hidden>
+              All cameras
+            </button>
+          </div>
+          <section class="site-toolbar">
+            <details id="serviceOptions">
+              <summary id="serviceLabel">Service</summary>
+              <label class="field setup-control"
+                >Service<select id="servicePreset">
+                  <option value="">Custom count</option>
+                </select></label
+              >
+              <label class="field"
+                >Name<input
+                  id="countName"
+                  value="Sunday gathering"
+                  maxlength="150"
+              /></label>
+              <label class="field compact"
+                >Service time<input id="scheduled" type="time"
+              /></label>
+              <label class="check"
+                ><input type="checkbox" id="testCount" />Test</label
+              >
+              <button class="text-button setup-control" id="savePreset">
+                Save service
+              </button>
+            </details>
+            <div class="toolbar-buttons">
+              <button class="button secondary" id="connect">
+                Connect cameras</button
+              ><button class="button primary" id="start" disabled>
+                Start count</button
+              ><button class="button secondary" id="stop" hidden>
+                Stop count
+              </button>
+            </div>
+          </section>
         </div>
-      </section>
-      <div id="cameras" class="camera-grid"></div>
+        <div id="cameras"></div>
+      </div>
+      <details class="setup-control">
+        <summary>Connection</summary>
+        <button class="button secondary" id="disconnect" hidden>
+          Disconnect cameras
+        </button>
+      </details>
       <div class="empty-cameras" id="emptyCameras" hidden>
         No cameras configured.
       </div>
@@ -108,6 +135,7 @@
       <section class="timeline-card">
         <div class="card-heading">
           <h2>Occupancy</h2>
+          <small id="marks"></small>
           <span id="elapsed">00:00</span>
         </div>
         <svg
@@ -155,6 +183,34 @@
         </ol>
       </section>
     </main>
+    <dialog id="startDialog" aria-labelledby="startTitle">
+      <form id="beginForm">
+        <h2 id="startTitle">How many are inside?</h2>
+        <p id="startInfo"></p>
+        <button type="button" id="empty" class="button secondary">
+          Empty building
+        </button>
+        <label class="field"
+          >Headcount<input
+            id="baseline"
+            type="number"
+            inputmode="numeric"
+            min="0"
+            max="100000"
+            step="1"
+            required
+        /></label>
+        <div class="dialog-actions">
+          <button
+            type="button"
+            data-close="startDialog"
+            class="button secondary"
+          >
+            Cancel</button
+          ><button class="button primary">Start count</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="adjustDialog" aria-labelledby="adjustHeading">
       <form id="adjustForm">
         <div class="dialog-heading">
@@ -169,16 +225,18 @@
           </button>
         </div>
         <label class="field"
-          >Change by<input
+          >Headcount<input
             id="adjustDelta"
             type="number"
             step="1"
-            min="-100000"
+            min="0"
+            inputmode="numeric"
             max="100000"
             value="1"
             required
         /></label>
-        <label class="field"
+        <output id="difference"></output
+        ><label class="field"
           >Reason<input id="adjustReason" maxlength="300" required
         /></label>
         <div class="dialog-actions">
@@ -563,7 +621,7 @@
         <label class="field"
           >Start time<input id="presetTime" type="time" value="09:00" required
         /></label>
-        <p class="muted">Saves the starting count and enabled cameras.</p>
+        <p class="muted">Saves the time and cameras.</p>
         <div class="dialog-actions">
           <button class="button primary">Save service</button>
         </div>
@@ -605,8 +663,16 @@
           ><button class="button secondary" id="setupFinish" hidden>
             Finish test</button
           ><output id="setupResult"></output>
-          <canvas id="walkPreview" width="640" height="360" style="width:100%;background:#0b3324" hidden></canvas>
-          <p>The dot follows the feet. A faded dot means they’re out of frame.</p>
+          <canvas
+            id="walkPreview"
+            width="640"
+            height="360"
+            style="width: 100%; background: #0b3324"
+            hidden
+          ></canvas>
+          <p>
+            The dot follows the feet. A faded dot means they’re out of frame.
+          </p>
         </li>
       </ol>
       <div class="dialog-actions">
