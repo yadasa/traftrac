@@ -363,7 +363,7 @@ function drawOverlay() {
   ctx.globalAlpha = 1;
 }
 let lastEventView;
-function renderEvents(count = state.events.length) {
+function renderEvents(count = state.events.length, animate = false) {
   const events = state.events;
   const total = state.reviewing && state.events.length;
   if (
@@ -372,9 +372,13 @@ function renderEvents(count = state.events.length) {
     lastEventView.total === total
   )
     return;
+  const previous = lastEventView;
   lastEventView = { events, count, total };
   $("jumpCrossing").hidden = !total;
   $("eventTotal").textContent = total ? count + " of " + total : count;
+  const advancing =
+    animate && previous?.events === events && previous.count < count;
+  const first = Math.max(advancing ? previous.count : 0, count - 5);
   const rows = [];
   if (!count && !total) {
     const li = document.createElement("li");
@@ -382,9 +386,13 @@ function renderEvents(count = state.events.length) {
     li.textContent = "No crossings";
     rows.push(li);
   }
-  for (const event of events.slice(Math.max(0, count - 5), count).reverse()) {
+  for (const event of events.slice(first, count).reverse()) {
     const li = document.createElement("li");
     li.className = event.direction === "out" ? "out" : "in";
+    if (advancing) {
+      li.classList.add("arriving");
+      li.onanimationend = () => li.classList.remove("arriving");
+    }
     const arrow = document.createElement("span");
     arrow.className = "event-arrow";
     arrow.textContent = event.direction === "in" ? "↓" : "↑";
@@ -395,7 +403,13 @@ function renderEvents(count = state.events.length) {
     li.append(arrow, label, t);
     rows.push(li);
   }
-  $("events").replaceChildren(...rows);
+  const list = $("events");
+  if (advancing && previous.count) {
+    // Keep existing rows attached so their animations can finish uninterrupted.
+    while (list.childElementCount + rows.length > 5)
+      list.lastElementChild.remove();
+    list.prepend(...rows);
+  } else list.replaceChildren(...rows);
 }
 function drawTimeline() {
   const rows = state.timeline,
@@ -901,7 +915,7 @@ async function startCount() {
           ? (state.resultTimes.length - 1) /
             ((now - state.resultTimes[0]) / 1000)
           : 0;
-      if (data.events.length) renderEvents();
+      if (data.events.length) renderEvents(state.events.length, true);
       stats();
       if (state.finishing && !data.native) sendFinish();
       return;
@@ -1373,7 +1387,12 @@ video.addEventListener("loadeddata", () => {
 video.addEventListener("ended", () => {
   if (state.active) finish(true);
 });
+let replaySeeking = false;
+video.addEventListener("emptied", () => {
+  replaySeeking = false;
+});
 video.addEventListener("seeking", () => {
+  replaySeeking = true;
   if (state.active && !state.internalSeek) {
     finish(false);
     notice(
@@ -1400,9 +1419,15 @@ function syncReplay() {
     )
       numbers(row.estimated_inside, row.inflow, row.outflow);
   }
-  renderEvents(latestAt(state.events, seconds) + 1);
+  renderEvents(
+    latestAt(state.events, seconds) + 1,
+    !video.paused && !video.seeking && !replaySeeking,
+  );
 }
-video.addEventListener("seeked", syncReplay);
+video.addEventListener("seeked", () => {
+  syncReplay();
+  replaySeeking = false;
+});
 video.addEventListener("timeupdate", syncReplay);
 video.addEventListener("error", () => {
   if (video.getAttribute("src"))

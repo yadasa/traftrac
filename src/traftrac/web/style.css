@@ -731,6 +731,9 @@ input[type="number"] {
   height: var(--row-height);
   border-bottom: 1px solid #17221b10;
 }
+.event-list li.arriving {
+  animation: slide-in 240ms var(--ease);
+}
 .event-list .quiet {
   color: var(--muted);
   font-size: 11px;

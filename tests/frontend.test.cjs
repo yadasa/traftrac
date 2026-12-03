@@ -339,19 +339,42 @@ test("replay leaves crossing rows untouched between events and updates on seek",
     seconds,
     direction: i === 5 ? "out" : "in",
   }));
-  const writes = [];
-  h.get("events").replaceChildren = (...rows) => writes.push(rows);
+  const writes = [],
+    rows = [],
+    list = h.get("events");
+  list.replaceChildren = (...added) => {
+    rows.splice(0, rows.length, ...added);
+    writes.push(added);
+  };
+  list.prepend = (...added) => {
+    rows.unshift(...added);
+    writes.push(added);
+  };
+  Object.defineProperty(list, "childElementCount", { get: () => rows.length });
+  list.lastElementChild = { remove: () => rows.pop() };
   await h.controller.loadSession("saved");
   assert.deepEqual(writes, [[]]);
   function at(seconds) {
     h.get("video").currentTime = seconds;
     h.controller.syncReplay();
   }
-  for (const t of [21.6, 21.9, 22.1, 22.2, 22.3, 31, 31.6, 32]) at(t);
-  assert.deepEqual(writes.map((rows) => rows.length), [0, 3, 4, 5]);
+  h.get("video").paused = false;
+  h.get("video").seeking = true;
+  at(21.6);
+  assert.equal(rows[0].onanimationend, undefined);
+  h.get("video").seeking = false;
+  for (const t of [21.9, 22.1, 22.2, 22.3, 31, 31.6, 32]) at(t);
+  assert.deepEqual(
+    writes.map((added) => added.length),
+    [0, 3, 1, 2],
+  );
+  assert.equal(rows.length, 5);
+  assert.equal(rows[2], writes[2][0]);
+  assert.ok(rows.slice(0, 3).every((row) => row.onanimationend));
   assert.equal(h.get("eventTotal").textContent, "6 of 6");
   assert.equal(writes.at(-1)[0].className, "out");
   at(21.8);
+  assert.equal(rows[0].onanimationend, undefined);
   assert.equal(h.get("eventTotal").textContent, "3 of 6");
   at(0);
   assert.deepEqual(writes.at(-1), []);
