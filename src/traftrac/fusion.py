@@ -134,7 +134,7 @@ class DoorFusion:
                 x1, _, x2, y2 = box["box"]
                 # An image edge is not a measured foot point. Another view can
                 # still contribute when this view has a truncated person.
-                if y2 >= 0.997:
+                if y2 >= 0.997 or box.get("clipped"):
                     continue
                 point = mapping.project(((x1 + x2) / 2, y2))
                 if point is None or not (

@@ -4,12 +4,12 @@ class TrackSmoother {
     this.tracks = new Map();
     this.lastRender = null;
   }
-  static dot(ctx, person, r) {
+  static dot(ctx, person, r, bottom = 1) {
     const [x, y] = person.anchor ?? [
       (person.box[0] + person.box[2]) / 2,
       person.box[3],
     ];
-    const clipped = y >= 0.997 - 1e-10;
+    const clipped = y >= bottom - 0.003 - 1e-10;
     ctx.save();
     ctx.globalAlpha *= clipped ? 0.55 : 1;
     ctx.beginPath();

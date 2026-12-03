@@ -94,6 +94,25 @@ def install_camera_api(app, root, media, active, local_origin, web_root, detecto
     def review_page():
         return FileResponse(web_root / "review.html")
 
+    @app.post("/api/site/sessions/{session_id}/accuracy")
+    def check_accuracy(session_id: str, payload: dict):
+        from traftrac.accuracy import evaluate
+
+        try:
+            data = manager.store.get(session_id)
+            door = payload["door_id"]
+            if door not in [d["id"] for d in data["doors"]]:
+                raise ValueError("Choose a door.")
+            manual = payload["manual"]
+            if not isinstance(manual, list) or len(manual) > 20000:
+                raise ValueError("Invalid tally.")
+            rows = [dict(seconds=r["seconds"], direction=r["direction"]) for r in manual]
+            return evaluate(rows, [e for e in data["events"] if e["door_id"] == door])
+        except (ValueError, TypeError, KeyError, OverflowError) as exc:
+            raise HTTPException(
+                400, "Check the door, elapsed seconds and in/out directions."
+            ) from exc
+
     @app.get("/api/site/sessions/{session_id}/clips")
     def review_clips(session_id: str):
         from traftrac.clips import clip_catalogue
@@ -101,6 +120,7 @@ def install_camera_api(app, root, media, active, local_origin, web_root, detecto
         try:
             data = manager.store.get(session_id)
             return {
+                "doors": data["doors"],
                 "enabled": data["configuration"].get("review_clips", False),
                 "clips": clip_catalogue(root, session_id),
                 "events": data["events"],
@@ -192,6 +212,9 @@ def install_camera_api(app, root, media, active, local_origin, web_root, detecto
 
     @app.post("/api/site/count/start")
     async def start_count(payload: dict):
+        if active.locked():
+            raise HTTPException(409, "Finish the video test before counting.")
+        await active.acquire()
         try:
             session_id = await asyncio.to_thread(
                 manager.start_count,
@@ -203,6 +226,9 @@ def install_camera_api(app, root, media, active, local_origin, web_root, detecto
             return {"session_id": session_id}
         except (ValueError, TimeoutError) as exc:
             raise HTTPException(409, str(exc) or "Camera service is busy.") from exc
+
+        finally:
+            active.release()
 
     @app.post("/api/site/count/stop")
     async def stop_count():

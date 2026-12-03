@@ -96,12 +96,17 @@ async function load() {
     const response = await fetch(`/api/site/sessions/${session}/clips`);
     data = await response.json();
     if (!response.ok) throw new Error(data.detail || "Count unavailable.");
+    const previous = $("accuracyDoor").value;
+    $("accuracyDoor").replaceChildren(
+      ...data.doors.map((d) => new Option(d.name, d.id)),
+    );
+    if (previous) $("accuracyDoor").value = previous;
     const selected = $("crossing").value || params.get("event");
     $("crossing").replaceChildren(
       ...data.events.map((e) => {
         const option = el(
           "option",
-          `${e.seconds.toFixed(1)} s · ${e.direction === "in" ? "In" : "Out"}`,
+          `${data.doors.find((d) => d.id === e.door_id)?.name} · ${e.seconds.toFixed(2)} s · ${e.direction === "in" ? "In" : "Out"}`,
         );
         option.value = e.id;
         return option;
@@ -118,6 +123,52 @@ async function load() {
     $("message").textContent = error.message;
   }
 }
+$("accuracyForm").oninput = () => {
+  $("score").textContent = "";
+};
+$("accuracyForm").onsubmit = async (event) => {
+  event.preventDefault();
+  try {
+    const manual = $("tally")
+      .value.trim()
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .map((line) => {
+        const cells = line
+          .trim()
+          .toLowerCase()
+          .split(/\s*,\s*/);
+        if (
+          cells.length !== 2 ||
+          !cells[0] ||
+          !Number.isFinite(Number(cells[0]))
+        )
+          throw Error("Use one time and direction per line.");
+        return { seconds: Number(cells[0]), direction: cells[1] };
+      });
+    const r = await fetch("/api/site/sessions/" + session + "/accuracy", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ door_id: $("accuracyDoor").value, manual }),
+    });
+    const s = await r.json();
+    if (!r.ok) throw Error(s.detail);
+    const pair = (n) => n.in + " in / " + n.out + " out";
+    $("score").textContent =
+      "Matched " +
+      pair(s.matched) +
+      " · Missed " +
+      pair(s.missed) +
+      " · Extra " +
+      pair(s.extra) +
+      " · Largest difference " +
+      s.max_absolute_occupancy_error +
+      " · Final drift " +
+      s.final_drift;
+  } catch (e) {
+    $("score").textContent = e.message;
+  }
+};
 $("crossing").onchange = select;
 $("refresh").onclick = load;
 $("clipTime").oninput = () => {

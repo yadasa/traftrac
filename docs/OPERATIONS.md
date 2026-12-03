@@ -34,7 +34,7 @@ corrections, slow tracking, missing coverage, and older unknown coverage.
 
 Crossing clips are off by default. Enable them before a count. Available JPEG frames
 cover roughly two seconds before/after a crossing. A separate bounded memory buffer
-(80 frames / 12 MB per camera, at most 10 fps) supports frozen calibration views even
+(up to eight seconds, 240 frames or 12 MB per camera) supports frozen calibration views even
 with clip retention off. Encoding preserves recorded timing. Missing or incomplete
 views are marked. The cap stops additional clips without removing older clips.
 

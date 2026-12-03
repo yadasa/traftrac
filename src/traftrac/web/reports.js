@@ -320,7 +320,7 @@ function preview() {
     exportRows.map((r) => (r.is_test ? "Test · " : "") + r.name).join(", ") +
     " · " +
     (matrix.length - 1) +
-    " rows" +
+    (matrix.length === 2 ? " row" : " rows") +
     (matrix.length > 11 ? " · First 10 shown" : "");
   $("download").disabled =
     matrix.length < 2 || !matrix[0].length || !$("filename").value.trim();

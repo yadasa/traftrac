@@ -30,6 +30,7 @@ class EntranceCounter:
     def __init__(self, config: CountingConfig, width: int, height: int, fps: float):
         self.config = config
         self.height = height
+        self.visible_bottom = 1.0
         self.continuity = (
             TrackContinuity(max(5, config.lost_seconds)) if config.appearance else None
         )
@@ -68,7 +69,7 @@ class EntranceCounter:
         if self.continuity is not None and image is not None:
             tracked = self.continuity.update(tracked, image, seconds)
         # A clipped box has no measured foot. Keep its ID for a short return.
-        seen = tracked[tracked.xyxy[:, 3] < self.height * 0.997]
+        seen = tracked[tracked.xyxy[:, 3] < self.height * (self.visible_bottom - 0.003)]
         feet = seen.get_anchors_coordinates(sv.Position.BOTTOM_CENTER) / [self.width, self.height]
         events = [
             Crossing(frame, seconds, int(i), d)

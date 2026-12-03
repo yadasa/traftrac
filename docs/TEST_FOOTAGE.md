@@ -17,6 +17,10 @@ On OpenCV 4.x the script also crops the top half of person proposals near the ga
 An upper-body cascade fired in just 5 of 67 crops. Those hits were not verified. This
 cue is excluded from counts. Missing feet require another view or a later observation.
 
+For a count saved on Today, open History, select Review and expand Check accuracy.
+Choose one door and paste elapsed seconds and direction, one crossing per line.
+This works even when review clips are disabled. The tally stays local and isn't saved.
+
 For other clips, log each crossing in a CSV with `seconds,direction,door` using elapsed
 seconds, `in` or `out`, and the door name from the events export. Run
 `python -m traftrac.accuracy manual.csv events.csv --tolerance 1`. Matching is one to

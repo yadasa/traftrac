@@ -33,6 +33,7 @@ def render_report(data):
     )
     adjustments = "".join(
         f"<tr><td>{clock(a['seconds'])}</td><td>{a['delta']:+d}</td>"
+        f"<td>{a['headcount'] if a.get('headcount') is not None else '—'}</td>"
         f"<td>{esc(a['reason'])}</td><td>{esc(a['created_at'])}</td></tr>"
         for a in data["adjustments"]
     )
@@ -141,7 +142,7 @@ def render_report(data):
             "buckets": buckets,
             "initial_inside": data["initial_inside"],
             "adjustment": format(data["adjustment"], "+d"),
-            "adjustments": adjustments or '<tr><td colspan="4">No corrections</td></tr>',
+            "adjustments": adjustments or '<tr><td colspan="5">No corrections</td></tr>',
             "coverage": coverage
             or (
                 '<tr><td colspan="4">No issues recorded</td></tr>'

@@ -23,6 +23,23 @@
         <h1>Review crossings</h1>
         <button id="refresh" class="button secondary">Refresh</button>
       </header>
+      <details>
+        <summary>Check accuracy</summary>
+        <form id="accuracyForm">
+          <label class="field"
+            >Door<select id="accuracyDoor" required></select
+          ></label>
+          <label class="field"
+            >Your tally · seconds, in or out<textarea
+              id="tally"
+              rows="5"
+              placeholder="11.6,in&#10;18.6,out"
+            ></textarea>
+          </label>
+          <button class="button secondary">Compare within 1 second</button>
+          <p id="score" role="status"></p>
+        </form>
+      </details>
       <p id="message" role="status"></p>
       <label class="field">Crossing<select id="crossing"></select></label>
       <div id="clipViews" class="sync-grid"></div>

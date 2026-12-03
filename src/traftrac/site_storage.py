@@ -340,7 +340,7 @@ class SiteStore:
             fields = (
                 ["camera_id", "door_id", "kind", "start", "end"]
                 if kind == "coverage"
-                else ["seconds", "delta", "reason", "created_at", "id"]
+                else ["seconds", "delta", "reason", "created_at", "id", "headcount"]
             )
             writer.writerow(fields)
             for row in data[kind]:

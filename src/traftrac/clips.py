@@ -122,7 +122,7 @@ class ClipArchive:
             width, height = width // 2 * 2, height // 2 * 2
             origin = frames[0][0]
             with av.open(str(temporary), "w") as output:
-                stream = output.add_stream("libx264", rate=10)
+                stream = output.add_stream("libx264", rate=30)
                 stream.width, stream.height, stream.pix_fmt = width, height, "yuv420p"
                 stream.options = {"preset": "ultrafast", "crf": "25", "threads": "1"}
                 stream.time_base = Fraction(1, 1000)

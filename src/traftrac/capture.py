@@ -99,10 +99,14 @@ class CameraReader:
             self.sequence += 1
             self.frame = CapturedFrame(self.sequence, captured, image)
             self.jpeg = jpeg.tobytes() if ok else None
-            if self.jpeg and (not self.history or captured - self.history[-1][0] >= 0.1):
+            if self.jpeg and (not self.history or captured - self.history[-1][0] >= 0.025):
                 self.history.append((captured, self.jpeg))
                 self.history_bytes += len(self.jpeg)
-                while len(self.history) > 80 or self.history_bytes > 12 * 1024 * 1024:
+                while self.history and (
+                    len(self.history) > 240
+                    or self.history_bytes > 12 * 1024 * 1024
+                    or captured - self.history[0][0] > 8
+                ):
                     self.history_bytes -= len(self.history.popleft()[1])
         self.status, self.error = "online", ""
 

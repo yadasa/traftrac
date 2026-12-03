@@ -15,7 +15,7 @@
     <div class="detail"><h2>Doors</h2><table><thead><tr><th>Door</th><th>In</th><th>Out</th></tr></thead><tbody>${doors}</tbody></table>
     <h2>Flow by five-minute interval</h2><table><thead><tr><th>Time</th><th>In</th><th>Out</th></tr></thead><tbody>${buckets}</tbody></table>
     <h2>Corrections</h2><p>Corrections leave crossing totals unchanged.</p>
-    <div class="scroll"><table><thead><tr><th>Count time</th><th>Change</th><th>Reason</th><th>Recorded at</th></tr></thead><tbody>${adjustments}</tbody></table></div>
+    <div class="scroll"><table><thead><tr><th>Count time</th><th>Change</th><th>Headcount</th><th>Reason</th><th>Recorded at</th></tr></thead><tbody>${adjustments}</tbody></table></div>
     <h2>Coverage</h2><table><thead><tr><th>Camera</th><th>Issue</th><th>From</th><th>To</th></tr></thead><tbody>${coverage}</tbody></table>
     </div><p class="muted">Occupancy = starting count + in − out + corrections. Entries include return visits. Unique attendance is unknown.</p>
     <script>if(location.protocol==='file:')document.querySelectorAll('svg a').forEach(a=>a.remove());const rows=${plot};document.getElementById('plot').addEventListener('pointermove',e=>{const r=e.currentTarget.getBoundingClientRect(),t=Math.max(0,Math.min(${duration},((e.clientX-r.left)/r.width*1000-45)/910*${duration}));let v=rows[0][1];for(const row of rows){if(row[0]>t)break;v=row[1];}document.getElementById('reading').textContent=new Date((${origin}+t)*1000).toLocaleTimeString()+' · '+v+' inside';});</script></body></html>

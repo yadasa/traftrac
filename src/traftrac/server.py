@@ -198,7 +198,7 @@ def create_app(root: Path | None = None, detector_factory=None):
             await socket.close(code=1008)
             return
         await socket.accept()
-        if active.locked() or app.state.cameras.running:
+        if active.locked() or app.state.cameras.count or app.state.cameras.resume:
             await socket.send_json(
                 {"type": "error", "message": "Stop the other camera or count first."}
             )
@@ -224,6 +224,8 @@ def create_app(root: Path | None = None, detector_factory=None):
             mode = start.get("mode", "recording")
             if mode not in {"recording", "camera"}:
                 raise ValueError("Choose a recording or a camera.")
+            if mode == "camera" and app.state.cameras.running:
+                raise ValueError("Disconnect cameras on Today before opening a browser webcam.")
             source = media.get(start["media_id"]) if mode == "recording" else None
             await socket.send_json({"type": "loading", "message": "Getting the tracking ready…"})
 

@@ -598,7 +598,7 @@ function applyState(data) {
     );
     if (!isOnline && data.running) view.lost ??= performance.now();
     else view.lost = null;
-    if (camera.boxes?.some((b) => b.box[3] >= 0.997))
+    if (camera.boxes?.some((b) => b.clipped || b.box[3] >= 0.997))
       view.clipped = performance.now();
     const issue = gap?.kind || camera.issue;
     const message =
@@ -620,7 +620,9 @@ function applyState(data) {
             stale: "Frames delayed · Check connection",
           }[issue] ||
           (performance.now() - view.clipped < 700
-            ? "Feet cut off · Tilt camera down"
+            ? view.camera.crop
+              ? "Feet cut off · Widen crop"
+              : "Feet cut off · Tilt camera down"
             : "");
     view.warning.textContent = message;
     view.warning.hidden = !message;
@@ -725,7 +727,7 @@ function applyState(data) {
       li.append(
         element("strong", "", event.direction === "in" ? "In" : "Out"),
         element("span", "", door?.name || event.door_id),
-        element("time", "", timeLabel(event.seconds)),
+        element("time", "", clock(event.seconds)),
       );
       const review = element("a", "", "Review");
       review.href = `/review?session=${data.session_id}&event=${event.id}`;
@@ -987,7 +989,12 @@ function animate() {
       ctx.globalAlpha = person.alpha;
       ctx.strokeStyle = "#d9e2d3";
       ctx.lineWidth = 1;
-      TrackSmoother.dot(ctx, person, { ...rect, x: 0, y: 0 });
+      TrackSmoother.dot(
+        ctx,
+        person,
+        { ...rect, x: 0, y: 0 },
+        view.camera.crop?.[3] ?? 1,
+      );
       ctx.strokeRect(x, y, bw, bh);
       if (!display.labels) continue;
       ctx.fillStyle = "#0b3324dd";

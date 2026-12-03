@@ -191,7 +191,7 @@ class CameraManager:
             return row
 
     def _coverage(self, now):
-        if not self.count or now - self.count["started"] < 2:
+        if not self.count:
             return
         seconds = now - self.count["started"]
         for camera in self.config.cameras:
@@ -202,6 +202,8 @@ class CameraManager:
             age = now - view.get("timestamp", self.count["started"]) - camera.latency_ms / 1000
             fuser = self.fusers.get(camera.door_id)
             kind = fuser.issues.get(camera.id, "") if fuser else ""
+            if seconds < 2 and (camera.kind == "recording" or reader.status == "online"):
+                continue
             if reader.status not in {"online", "ended"}:
                 kind = "offline"
             elif reader.status != "ended" and age > 1.5:
@@ -335,6 +337,7 @@ class CameraManager:
                 initial_inside=0,
             )
             counter = EntranceCounter(settings, width, height, self.config.target_fps)
+            counter.visible_bottom = camera.crop[3] if camera.crop else 1.0
             self.counters[camera.id] = counter
         elif counter.height != height or self.views[camera.id]["width"] != width:
             raise ValueError("Camera resolution changed. Restart cameras.")
@@ -350,6 +353,7 @@ class CameraManager:
         boxes = [
             {
                 "id": int(identity),
+                "clipped": bool(box[3] / height >= counter.visible_bottom - 0.003),
                 "box": (box / scale).round(5).tolist(),
                 "confidence": round(float(confidence), 3),
             }
