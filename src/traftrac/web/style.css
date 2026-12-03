@@ -670,6 +670,7 @@ input[type="checkbox"] {
 }
 .field input,
 .field select,
+#jumpCrossing,
 #cameraSelect {
   width: 100%;
   min-height: 39px;
@@ -682,6 +683,7 @@ input[type="checkbox"] {
   transition: border-color 180ms ease;
 }
 .field input:focus,
+#jumpCrossing:focus,
 .field select:focus {
   border-color: var(--green);
 }
@@ -714,19 +716,20 @@ input[type="number"] {
   color: var(--muted);
 }
 .event-list {
+  --row-height: 40px;
   padding: 0;
   list-style: none;
   margin: 17px 0;
-  min-height: 106px;
+  /* Keep downloads and the timeline still as the five latest rows fill in. */
+  min-height: calc(5 * var(--row-height));
 }
 .event-list li {
   display: flex;
   align-items: center;
   gap: 9px;
   font-size: 11px;
-  padding: 10px 0;
+  height: var(--row-height);
   border-bottom: 1px solid #17221b10;
-  animation: slide-in 240ms var(--ease);
 }
 .event-list .quiet {
   color: var(--muted);
@@ -1213,4 +1216,12 @@ dialog::backdrop {
   justify-content: space-between;
   align-items: center;
   margin: 24px 0 12px;
+}
+#eventTotal {
+  font-variant-numeric: tabular-nums;
+}
+#jumpCrossing {
+  min-width: 0;
+  align-self: center;
+  cursor: pointer;
 }

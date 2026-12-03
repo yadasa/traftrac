@@ -362,23 +362,27 @@ function drawOverlay() {
   }
   ctx.globalAlpha = 1;
 }
-function renderEvents(events = state.events) {
-  $("events").replaceChildren();
+let lastEventView;
+function renderEvents(count = state.events.length) {
+  const events = state.events;
   const total = state.reviewing && state.events.length;
+  if (
+    lastEventView?.events === events &&
+    lastEventView.count === count &&
+    lastEventView.total === total
+  )
+    return;
+  lastEventView = { events, count, total };
   $("jumpCrossing").hidden = !total;
-  $("eventTotal").textContent = total
-    ? events.length + " of " + total
-    : events.length;
-  if (!events.length) {
+  $("eventTotal").textContent = total ? count + " of " + total : count;
+  const rows = [];
+  if (!count && !total) {
     const li = document.createElement("li");
     li.className = "quiet";
-    li.textContent = total
-      ? "First crossing at " + timeLabel(state.events[0].seconds)
-      : "No crossings";
-    $("events").append(li);
-    return;
+    li.textContent = "No crossings";
+    rows.push(li);
   }
-  for (const event of events.slice(-5).reverse()) {
+  for (const event of events.slice(Math.max(0, count - 5), count).reverse()) {
     const li = document.createElement("li");
     li.className = event.direction === "out" ? "out" : "in";
     const arrow = document.createElement("span");
@@ -389,8 +393,9 @@ function renderEvents(events = state.events) {
     const t = document.createElement("time");
     t.textContent = timeLabel(event.seconds);
     li.append(arrow, label, t);
-    $("events").append(li);
+    rows.push(li);
   }
+  $("events").replaceChildren(...rows);
 }
 function drawTimeline() {
   const rows = state.timeline,
@@ -1063,7 +1068,7 @@ async function loadSession(id, changeSource = true) {
     data.summary.outflow,
   );
   setNumber("peak", state.peak);
-  renderEvents();
+  if (!data.source || !changeSource) renderEvents();
   drawTimeline();
   $("insideNote").textContent =
     `Started with ${state.initial} ${state.initial === 1 ? "person" : "people"} inside`;
@@ -1384,12 +1389,18 @@ video.addEventListener("play", () => {
 });
 function syncReplay() {
   if (!state.reviewing) return;
-  const index = latestAt(state.timeline, clock());
+  const seconds = clock();
+  const index = latestAt(state.timeline, seconds);
   if (index >= 0) {
     const row = state.timeline[index];
-    numbers(row.estimated_inside, row.inflow, row.outflow);
+    if (
+      row.estimated_inside !== state.inside ||
+      row.inflow !== state.inflow ||
+      row.outflow !== state.outflow
+    )
+      numbers(row.estimated_inside, row.inflow, row.outflow);
   }
-  renderEvents(state.events.filter((e) => e.seconds <= clock()));
+  renderEvents(latestAt(state.events, seconds) + 1);
 }
 video.addEventListener("seeked", syncReplay);
 video.addEventListener("timeupdate", syncReplay);
@@ -1403,13 +1414,7 @@ video.addEventListener("error", () => {
 function animation(now) {
   drawOverlay();
   sampleFrame();
-  if (state.reviewing && !video.paused) {
-    const index = latestAt(state.timeline, clock());
-    if (index >= 0) {
-      const row = state.timeline[index];
-      numbers(row.estimated_inside, row.inflow, row.outflow);
-    }
-  }
+  if (state.reviewing && !video.paused) syncReplay();
   if (now - state.lastChart > 250) {
     drawTimeline();
     state.lastChart = now;

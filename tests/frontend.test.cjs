@@ -132,7 +132,7 @@ function player() {
   );
   vm.runInContext(
     source +
-      "\nglobalThis.controller = { DoorGuide, expandPlayer, videoRect, state, startCount, sampleFrame, finish, cameraMode, openCamera, closeCamera, clock, loadSession };",
+      "\nglobalThis.controller = { DoorGuide, expandPlayer, videoRect, state, startCount, sampleFrame, finish, cameraMode, openCamera, closeCamera, clock, loadSession, syncReplay };",
     context,
   );
   return {
@@ -333,6 +333,30 @@ test("saved recordings distinguish future crossings from an empty count", async 
   jump.onchange();
   assert.equal(h.get("video").currentTime, 8.76);
 });
+test("replay leaves crossing rows untouched between events and updates on seek", async () => {
+  const h = player();
+  h.saved.events = [3, 7, 21.6, 22.2, 31.6, 31.6].map((seconds, i) => ({
+    seconds,
+    direction: i === 5 ? "out" : "in",
+  }));
+  const writes = [];
+  h.get("events").replaceChildren = (...rows) => writes.push(rows);
+  await h.controller.loadSession("saved");
+  assert.deepEqual(writes, [[]]);
+  function at(seconds) {
+    h.get("video").currentTime = seconds;
+    h.controller.syncReplay();
+  }
+  for (const t of [21.6, 21.9, 22.1, 22.2, 22.3, 31, 31.6, 32]) at(t);
+  assert.deepEqual(writes.map((rows) => rows.length), [0, 3, 4, 5]);
+  assert.equal(h.get("eventTotal").textContent, "6 of 6");
+  assert.equal(writes.at(-1)[0].className, "out");
+  at(21.8);
+  assert.equal(h.get("eventTotal").textContent, "3 of 6");
+  at(0);
+  assert.deepEqual(writes.at(-1), []);
+});
+
 test("opening a saved recording shows the count at its initial playhead", async () => {
   const h = player();
   h.saved.summary.estimated_inside = 2;
