@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="/static/style.css?v=door3" />
     <script src="/static/motion.js" defer></script>
     <script src="/static/door-guide.js" defer></script>
+    <script src="/static/video-view.js" defer></script>
     <script type="module" src="/static/app.js?v=door3"></script>
   </head>
   <body>
@@ -104,11 +105,59 @@
             <span class="stage-badge" id="stageBadge" hidden>Preview</span>
             <button type="button" id="expandPlayer" hidden>Full screen</button>
             <span id="stageCounts"></span>
+            <div class="zoom-playback" id="zoomPlayback" hidden>
+              <button type="button" id="zoomPlay">Play</button>
+              <input
+                id="zoomSeek"
+                type="range"
+                min="0"
+                step="0.01"
+                value="0"
+                aria-label="Playback position"
+              />
+              <span id="zoomTime"></span>
+            </div>
             <div class="line-hint" id="lineHint" hidden>
               Drag endpoints. The arrow points inside.
             </div>
           </div>
           <div id="playerFooter" class="player-footer">
+            <div id="viewTools" role="group" aria-label="Video view" hidden>
+              <div class="zoom-stepper">
+                <button type="button" id="zoomOut" aria-label="Zoom out">
+                  −
+                </button>
+                <output id="viewScale" aria-label="Magnification">1×</output>
+                <button
+                  type="button"
+                  id="zoomIn"
+                  aria-label="Zoom in"
+                  title="Zoom in (Alt + wheel over the video)"
+                >
+                  +
+                </button>
+              </div>
+              <button
+                type="button"
+                id="focusDoor"
+                title="Frame the current doorway"
+              >
+                Focus door
+              </button>
+              <button type="button" id="fitView" title="Show the full frame">
+                Fit
+              </button>
+              <button
+                type="button"
+                id="panTool"
+                aria-pressed="false"
+                title="Drag to pan without moving the doorway (Alt + drag)"
+                hidden
+              >
+                Pan
+              </button>
+              <span id="panHint" hidden>Drag to pan</span>
+            </div>
             <div class="tracking-options" id="gateTools">
               <button
                 id="boxButton"

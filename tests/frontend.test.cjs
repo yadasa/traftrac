@@ -25,9 +25,18 @@ function player() {
       clientWidth: 640,
       clientHeight: 480,
       classList: { add() {}, remove() {}, toggle() {} },
+      style: {},
+      handlers: {},
+      setPointerCapture() {},
       children: [],
       getBoundingClientRect() {
-        return { bottom: 300 };
+        return {
+          top: 0,
+          left: 0,
+          bottom: this.clientHeight,
+          width: this.clientWidth,
+          height: this.clientHeight,
+        };
       },
       matches() {
         return false;
@@ -44,7 +53,9 @@ function player() {
       setAttribute(k, v) {
         this[k] = v;
       },
-      addEventListener() {},
+      addEventListener(type, callback) {
+        this.handlers[type] = callback;
+      },
       removeAttribute(k) {
         delete this[k];
       },
@@ -136,6 +147,13 @@ function player() {
     ),
     context,
   );
+  vm.runInContext(
+    fs.readFileSync(
+      path.join(__dirname, "../src/traftrac/web/video-view.js"),
+      "utf8",
+    ),
+    context,
+  );
   const source = fs.readFileSync(
     path.join(__dirname, "../src/traftrac/web/app.js"),
     "utf8",
@@ -149,7 +167,7 @@ function player() {
   );
   vm.runInContext(
     source +
-      "\nglobalThis.controller = { DoorGuide, expandPlayer, videoRect, state, startCount, sampleFrame, finish, cameraMode, openCamera, closeCamera, clock, loadSession, syncReplay };",
+      "\nglobalThis.controller = { DoorGuide, view, setEditing, expandPlayer, videoRect, state, startCount, sampleFrame, finish, cameraMode, openCamera, closeCamera, clock, loadSession, syncReplay };",
     context,
   );
   return {
@@ -173,6 +191,94 @@ test("portrait full screen fits the whole video and preserves doorway coordinate
   assert.ok(Math.abs(r.h - 2160) < 1e-6 && r.w > 1633 && r.w < 1635);
   assert.ok(Math.abs(r.x * 2 + r.w - 3840) < 1e-6);
   c.expandPlayer(false);
+});
+test("video pixels and overlay anchors coincide after zoom, pan and resize", () => {
+  const h = player(),
+    v = h.get("video"),
+    canvas = h.get("overlay"),
+    { view } = h.controller;
+  Object.assign(v, { videoWidth: 1392, videoHeight: 1840 });
+  Object.assign(canvas, { clientWidth: 566.25, clientHeight: 318.52 });
+  const near = (x, y) => assert.ok(Math.abs(x - y) < 1e-7);
+  view.place([0.35, 0.6], 290, 152, 5);
+  const anchor = view.sourceAt(312, 164);
+  view.zoomAt(6, 312, 164);
+  view.sourceAt(312, 164).forEach((x, i) => near(x, anchor[i]));
+  for (const bounds of [
+    canvas.getBoundingClientRect(),
+    { width: 1920, height: 1080 },
+    { width: 330, height: 500 },
+  ]) {
+    const fit = view.rect(bounds, 1),
+      scaled = view.render(bounds);
+    const [tx, ty, z] = v.style.transform.match(/-?[\d.]+/g).map(Number);
+    const [x, y] = anchor;
+    near(
+      bounds.width / 2 + tx + z * (fit.x + fit.w * x - bounds.width / 2),
+      scaled.x + scaled.w * x,
+    );
+    near(
+      bounds.height / 2 + ty + z * (fit.y + fit.h * y - bounds.height / 2),
+      scaled.y + scaled.h * y,
+    );
+  }
+  view.place([0, 0], 1000, 1000, 20);
+  assert.equal(view.zoom, 12);
+  near(view.rect().x, 0);
+  near(view.rect().y, 0);
+  view.fit();
+  view.render(canvas.getBoundingClientRect());
+  assert.equal(v.style.transform, "");
+});
+test("focused crossing playback and pan preserve calibration, dragging a corner edits source pixels", async () => {
+  const h = player(),
+    v = h.get("video"),
+    c = h.controller,
+    canvas = h.get("overlay");
+  v.duration = 60;
+  h.saved.events = [{ seconds: 22.2, direction: "in" }];
+  Object.assign(h.saved.summary.configuration, {
+    door_box: [0.3, 0.3, 0.5, 0.5],
+    line_start: [0.3, 0.48],
+    line_end: [0.5, 0.48],
+  });
+  await c.loadSession("saved");
+  h.get("focusDoor").onclick();
+  assert.ok(c.view.zoom > 2);
+  const drag = (x, y, dx, dy) => {
+    const p = {
+      clientX: x,
+      clientY: y,
+      button: 0,
+      pointerId: 1,
+      preventDefault() {},
+    };
+    canvas.handlers.pointerdown(p);
+    canvas.handlers.pointermove({ ...p, clientX: x + dx, clientY: y + dy });
+    canvas.handlers.lostpointercapture();
+  };
+  const before = c.videoRect();
+  c.setEditing(true);
+  h.get("panTool").onclick();
+  drag(320, 240, 25, 10);
+  const after = c.videoRect();
+  assert.ok(Math.abs(after.x - before.x - 25) < 1e-8);
+  assert.ok(Math.abs(after.y - before.y - 10) < 1e-8);
+  assert.deepEqual(c.state.box, [0.3, 0.3, 0.5, 0.5]);
+  h.get("panTool").onclick();
+  drag(after.x + 0.3 * after.w, after.y + 0.3 * after.h, 5, 6);
+  assert.ok(Math.abs(c.state.box[0][0] - 0.3 - 5 / after.w) < 1e-8);
+  assert.ok(Math.abs(c.state.box[0][1] - 0.3 - 6 / after.h) < 1e-8);
+  await h.get("events").children[0].children[0].onclick();
+  assert.equal(v.currentTime, 20.2);
+  assert.equal(v.controls, false);
+  assert.deepEqual(c.videoRect(), after);
+  h.get("fitView").onclick();
+  assert.equal(v.controls, true);
+  h.get("zoomIn").onclick();
+  await c.cameraMode();
+  assert.equal(c.view.zoom, 1);
+  assert.equal(h.get("zoomPlayback").hidden, true);
 });
 test("door handles rotate, move and resize a finite threshold", () => {
   const D = player().controller.DoorGuide,

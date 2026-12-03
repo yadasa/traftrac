@@ -43,6 +43,10 @@ interface remains in `app.py` for reference; install `.[legacy]` to run it separ
    Moving the upper corners keeps a floor-level threshold aligned. Drag the center
    of the dashed threshold to the floor where feet cross. Drag the arrowhead to point
    inside. Drag the interior to move the whole box, or drag outside it to draw a new one.
+   Use **Focus door** for a close-up or **+** and **−** to zoom up to 12×.
+   Alt + wheel zooms toward the pointer. Drag to pan while watching. While editing,
+   hold Alt and drag, or switch **Pan** on to move the view and off to adjust the corners.
+   **Fit** restores the full frame. Changing the view leaves the counting area unchanged.
    For a single threshold, use **Place line**. **Full screen** keeps the doorway, tracks
    and running totals together. Upload and preview preparation show separate progress.
 4. Select **Start counting**. The detector warms up before the recording begins.

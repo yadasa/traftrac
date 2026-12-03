@@ -5,6 +5,7 @@ const video = $("video"),
   ctx = canvas.getContext("2d");
 const capture = document.createElement("canvas"),
   captureCtx = capture.getContext("2d");
+const view = new VideoView(video, canvas);
 const state = {
   mode: "recording",
   media: null,
@@ -136,6 +137,8 @@ function buttons() {
     video.readyState >= 2 &&
     (state.mode === "recording" ? !!state.media : !!state.stream);
   $("expandPlayer").hidden = !ready && !state.expanded;
+  $("viewTools").hidden = !ready;
+  updateViewControls();
   updateStageCounts();
   $("startButton").disabled =
     !ready || state.active || state.preparing || state.finishing;
@@ -179,8 +182,8 @@ function clock() {
 }
 function expandPlayer(open) {
   if (open !== state.expanded) {
-    if (open) $("stage").append($("gateTools"));
-    else $("playerFooter").prepend($("gateTools"));
+    if (open) $("stage").append($("viewTools"), $("gateTools"));
+    else $("playerFooter").prepend($("viewTools"), $("gateTools"));
   }
   state.expanded = open;
   $("stage").classList.toggle("expanded", open);
@@ -216,24 +219,125 @@ video.addEventListener("dblclick", (e) => {
   if (!$("expandPlayer").hidden) $("expandPlayer").click();
 });
 function videoRect() {
-  const width = canvas.clientWidth,
-    height = canvas.clientHeight;
-  const ratio = Math.min(
-    width / (video.videoWidth || 16),
-    height / (video.videoHeight || 9),
-  );
-  const w = (video.videoWidth || 16) * ratio,
-    h = (video.videoHeight || 9) * ratio;
-  return { x: (width - w) / 2, y: (height - h) / 2, w, h };
+  return view.rect();
+}
+function localPointer(event) {
+  const bounds = canvas.getBoundingClientRect();
+  return [event.clientX - bounds.left, event.clientY - bounds.top];
 }
 function normalizePointer(event) {
-  const rect = canvas.getBoundingClientRect(),
-    image = videoRect();
-  return [
-    Math.max(0, Math.min(1, (event.clientX - rect.left - image.x) / image.w)),
-    Math.max(0, Math.min(1, (event.clientY - rect.top - image.y) / image.h)),
-  ];
+  return view
+    .sourceAt(...localPointer(event))
+    .map((v) => Math.max(0, Math.min(1, v)));
 }
+function updatePlayback() {
+  if ($("zoomPlayback").hidden) return;
+  $("zoomPlay").textContent = video.paused ? "Play" : "Pause";
+  const slider = $("zoomSeek"),
+    duration = Number.isFinite(video.duration) ? video.duration : 0;
+  slider.disabled =
+    !duration || state.active || state.preparing || state.finishing;
+  slider.max = duration;
+  slider.value = video.currentTime;
+  slider.setAttribute("aria-valuetext", timeLabel(video.currentTime));
+  $("zoomTime").textContent =
+    timeLabel(video.currentTime) + " / " + timeLabel(duration);
+}
+function updateViewControls() {
+  const zoomed = view.zoom > 1;
+  if (!zoomed || !state.editing) state.panTool = false;
+  $("stage").classList.toggle(
+    "pannable",
+    zoomed && (!state.editing || state.panTool),
+  );
+  $("viewScale").textContent = Number(view.zoom.toFixed(2)) + "×";
+  $("zoomOut").disabled = $("fitView").disabled = !zoomed;
+  $("zoomIn").disabled = view.zoom >= VideoView.maxZoom;
+  $("panTool").hidden = !state.editing;
+  $("panTool").disabled = !zoomed;
+  $("panTool").setAttribute("aria-pressed", String(!!state.panTool));
+  $("panHint").hidden = !zoomed || state.editing;
+  $("lineHint").hidden = !state.editing || zoomed;
+  // Native video controls would also scale and slide off screen.
+  video.controls = state.mode === "recording" && !zoomed;
+  $("zoomPlayback").hidden =
+    !zoomed || state.mode !== "recording" || $("viewTools").hidden;
+  updatePlayback();
+}
+$("zoomPlay").onclick = () => {
+  if (video.paused)
+    video.play().catch(() => notice("Couldn't play this recording.", true));
+  else video.pause();
+};
+$("zoomSeek").oninput = () => {
+  if (!$("zoomSeek").disabled) video.currentTime = Number($("zoomSeek").value);
+};
+for (const event of ["play", "pause", "durationchange", "timeupdate", "seeked"])
+  video.addEventListener(event, updatePlayback);
+$("fitView").onclick = () => {
+  view.fit();
+  updateViewControls();
+};
+$("focusDoor").onclick = () => {
+  view.focus(
+    state.box ? DoorGuide.corners(state.box) : [state.a, state.b],
+    state.mode === "recording" ? 54 : 0,
+  );
+  updateViewControls();
+};
+function changeZoom(factor, point = []) {
+  const next = view.zoom * factor;
+  view.zoomAt(next < 1.005 ? 1 : next, ...point);
+  updateViewControls();
+}
+$("zoomIn").onclick = () => changeZoom(1.25);
+$("zoomOut").onclick = () => changeZoom(1 / 1.25);
+$("panTool").onclick = () => {
+  state.panTool = !state.panTool;
+  updateViewControls();
+};
+$("stage").addEventListener(
+  "wheel",
+  (event) => {
+    if (
+      $("viewTools").hidden ||
+      state.drag ||
+      (event.target !== video && event.target !== canvas)
+    )
+      return;
+    // Leave ordinary page scrolling alone outside full screen.
+    if (!event.altKey && !event.ctrlKey && !state.expanded) return;
+    event.preventDefault();
+    const delta =
+      event.deltaY *
+      (event.deltaMode === 1
+        ? 16
+        : event.deltaMode === 2
+          ? canvas.clientHeight
+          : 1);
+    changeZoom(
+      Math.exp(-Math.max(-180, Math.min(180, delta)) * 0.0025),
+      localPointer(event),
+    );
+  },
+  { passive: false },
+);
+$("viewTools").addEventListener("keydown", (event) => {
+  const offset = {
+    ArrowLeft: [-32, 0],
+    ArrowRight: [32, 0],
+    ArrowUp: [0, -32],
+    ArrowDown: [0, 32],
+  }[event.key];
+  if (!offset || view.zoom === 1) return;
+  event.preventDefault();
+  const { width, height } = canvas.getBoundingClientRect();
+  view.place(
+    view.sourceAt(width / 2 + offset[0], height / 2 + offset[1]),
+    width / 2,
+    height / 2,
+  );
+});
 function guide() {
   return {
     line_start: state.a,
@@ -308,8 +412,9 @@ function boxesAt(seconds) {
 }
 function drawOverlay() {
   const dpr = devicePixelRatio || 1,
-    width = canvas.clientWidth,
-    height = canvas.clientHeight;
+    bounds = canvas.getBoundingClientRect(),
+    { width, height } = bounds;
+  if (!width || !height) return;
   if (
     canvas.width !== Math.round(width * dpr) ||
     canvas.height !== Math.round(height * dpr)
@@ -317,10 +422,10 @@ function drawOverlay() {
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
   }
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
   ctx.clearRect(0, 0, width, height);
+  const rect = view.render(bounds);
   if (video.readyState < 2 || $("empty").hidden === false) return;
-  const rect = videoRect();
   gate(rect);
   if (!$("showBoxes").checked || state.editing) return;
   for (const person of boxesAt(clock())) {
@@ -388,9 +493,9 @@ function crossingRow(event, replay) {
         0,
         Math.min(video.duration || Infinity, event.seconds - 2),
       );
-      const bounds = video.getBoundingClientRect();
+      const bounds = $("stage").getBoundingClientRect();
       if (bounds.bottom < bounds.height * 0.75)
-        video.scrollIntoView({ block: "center" });
+        $("stage").scrollIntoView({ block: "center" });
       try {
         await video.play();
       } catch (error) {
@@ -658,6 +763,8 @@ async function cameraMode() {
   buttons();
 }
 function closeCamera() {
+  view.fit();
+  state.drag = null;
   state.cameraRequest++;
   state.cameraOpening = false;
   if (state.stream) state.stream.getTracks().forEach((track) => track.stop());
@@ -751,8 +858,10 @@ async function openCamera() {
 }
 function setEditing(value) {
   state.editing = value;
+  state.panTool = false;
+  state.drag = null;
   $("stage").classList.toggle("editing", value);
-  $("lineHint").hidden = !value;
+  updateViewControls();
   $("boxButton").setAttribute("aria-pressed", String(!!state.box));
   $("lineHint").textContent = DoorGuide.hint(guide());
   $("lineButton").textContent = value
@@ -767,19 +876,34 @@ $("boxButton").onclick = () => {
   setEditing(true);
 };
 canvas.addEventListener("pointerdown", (event) => {
-  if (!state.editing) return;
-  const p = normalizePointer(event),
-    { w, h } = videoRect();
-  state.drag = DoorGuide.pick(guide(), p, w, h);
+  if (state.drag || event.button > 1) return;
+  const pan =
+    view.zoom > 1 &&
+    (!state.editing || state.panTool || event.altKey || event.button === 1);
+  if (!pan && (!state.editing || event.button !== 0)) return;
+  event.preventDefault();
+  const { w, h } = videoRect();
+  state.drag = pan
+    ? { id: event.pointerId, pan: view.sourceAt(...localPointer(event)) }
+    : {
+        id: event.pointerId,
+        handle: DoorGuide.pick(guide(), normalizePointer(event), w, h),
+      };
+  $("stage").classList.toggle("panning", pan);
   canvas.setPointerCapture(event.pointerId);
 });
 canvas.addEventListener("pointermove", (event) => {
-  if (!state.drag) return;
+  if (state.drag?.id !== event.pointerId) return;
+  if (state.drag.pan) {
+    view.place(state.drag.pan, ...localPointer(event));
+    return;
+  }
   const { w, h } = videoRect();
-  applyGuide(DoorGuide.move(state.drag, normalizePointer(event), w, h));
+  applyGuide(DoorGuide.move(state.drag.handle, normalizePointer(event), w, h));
 });
 canvas.addEventListener("lostpointercapture", () => {
   state.drag = null;
+  $("stage").classList.remove("panning");
 });
 function framePacket(blob, seconds, index) {
   return blob.arrayBuffer().then((jpeg) => {

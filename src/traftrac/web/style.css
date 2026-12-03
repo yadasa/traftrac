@@ -497,7 +497,8 @@ body:has(#stage.expanded) {
   background: #101b15;
   position: relative;
   aspect-ratio: 16/9;
-  overflow: hidden;
+  /* Focus on playback controls must not scroll the scaled video inside this box. */
+  overflow: clip;
   isolation: isolate;
 }
 .video-stage video {
@@ -518,6 +519,122 @@ body:has(#stage.expanded) {
 .video-stage.editing canvas {
   pointer-events: auto;
   cursor: crosshair;
+}
+.video-stage.pannable canvas {
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+}
+.video-stage.panning canvas {
+  cursor: grabbing;
+}
+#viewTools,
+.zoom-stepper,
+.zoom-playback {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+#viewTools {
+  flex-wrap: wrap;
+  color: var(--forest);
+}
+.zoom-stepper {
+  gap: 0;
+  border-radius: 20px;
+  background: #edf2ea;
+}
+#viewScale {
+  width: 44px;
+  text-align: center;
+}
+#viewTools button,
+.zoom-playback button {
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 18px;
+  background: transparent;
+  color: inherit;
+  font-weight: 600;
+}
+#viewTools .zoom-stepper button {
+  width: 34px;
+  padding: 0;
+  font-size: 18px;
+}
+#viewTools button:hover:not(:disabled),
+#viewTools #focusDoor {
+  background: var(--sage);
+}
+#viewTools button[aria-pressed="true"] {
+  color: white;
+  background: var(--green);
+}
+#viewTools button:disabled {
+  opacity: 0.4;
+}
+#panHint {
+  font-size: 11px;
+  color: var(--muted);
+}
+#stage.expanded #viewTools {
+  position: absolute;
+  top: 105px;
+  right: 16px;
+  z-index: 4;
+  max-width: calc(100% - 32px);
+  background: #fcfbf6ed;
+  padding: 6px;
+  border-radius: 12px;
+}
+.zoom-playback {
+  position: absolute;
+  z-index: 3;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(calc(100% - 16px), 720px);
+  padding: 2px 12px 2px 4px;
+  color: var(--cream);
+  background: #0b3324e8;
+  border-radius: 20px;
+}
+.zoom-playback button {
+  min-width: 58px;
+}
+.zoom-playback button:hover {
+  background: var(--green);
+}
+.zoom-playback input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--sage);
+}
+.zoom-playback span {
+  white-space: nowrap;
+}
+.video-stage.editing .zoom-playback {
+  display: none;
+}
+@media (max-width: 900px) {
+  #stage.expanded #viewTools {
+    top: auto;
+    bottom: 82px;
+  }
+}
+@media (max-width: 440px) {
+  #panHint {
+    display: none;
+  }
+  #viewTools button {
+    padding: 0 6px;
+  }
+  #viewTools {
+    gap: 2px;
+  }
 }
 .empty-video {
   position: absolute;
