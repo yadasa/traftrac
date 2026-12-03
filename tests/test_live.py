@@ -78,6 +78,39 @@ def test_backwards_playback_is_stopped_instead_of_double_counting(tmp_path):
         assert saved["summary"]["status"] == "interrupted"
 
 
+def test_original_frame_indices_survive_slow_playback_ticks(tmp_path):
+    path = tmp_path / "short.avi"
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 25, (100, 100))
+    for i in range(20):
+        writer.write(np.full((100, 100, 3), i * 10, dtype=np.uint8))
+    writer.release()
+    app = create_app(tmp_path, detector_factory=lambda *_: FakeDetector())
+    frames = []
+    with TestClient(app) as client:
+        media = client.post("/api/media/local", json={"path": str(path)}).json()
+        with client.websocket_connect("/api/count") as ws:
+            ws.send_json(
+                dict(
+                    mode="recording",
+                    media_id=media["id"],
+                    native_frames=True,
+                    width=100,
+                    height=100,
+                    fps=20,
+                )
+            )
+            assert ws.receive_json()["type"] == "loading"
+            assert ws.receive_json()["type"] == "ready"
+            for t in [0.02, 0.05, 0.6]:
+                ws.send_json(dict(type="playhead", seconds=t))
+                while (msg := ws.receive_json())["type"] != "caught_up":
+                    frames.append(msg["frame"])
+            ws.send_json(dict(type="finish", complete=True))
+            while (msg := ws.receive_json())["type"] != "finished":
+                frames.append(msg["frame"])
+    assert frames == list(range(0, 20, 2))
+
+
 def test_external_pages_cannot_start_local_jobs(tmp_path):
     with TestClient(create_app(tmp_path)) as client:
         response = client.post(

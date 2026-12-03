@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import hashlib
 import os
+import threading
 import urllib.request
 import uuid
+from contextlib import nullcontext
 from pathlib import Path
 
 import cv2
@@ -18,6 +20,8 @@ import numpy as np
 import onnxruntime as ort
 import supervision as sv
 
+# DirectML sessions on the same device can fail when their runs overlap.
+_DML = threading.Lock()
 MODEL_URL = "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/{name}.onnx"
 MODEL_SHA256 = {
     "yolox_s": "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063",
@@ -65,9 +69,11 @@ class PersonDetector:
             providers.insert(0, "DmlExecutionProvider")
         elif device != "cpu" and "CUDAExecutionProvider" in available:
             providers.insert(0, "CUDAExecutionProvider")
-        self.session = ort.InferenceSession(
-            str(model_path), sess_options=options, providers=providers
-        )
+        self.guard = _DML if "DmlExecutionProvider" in providers else nullcontext()
+        with self.guard:
+            self.session = ort.InferenceSession(
+                str(model_path), sess_options=options, providers=providers
+            )
         self.provider = self.session.get_providers()[0]
         self.input = self.session.get_inputs()[0]
         _, channels, self.height, self.width = self.input.shape
@@ -90,7 +96,8 @@ class PersonDetector:
         padded[: resized.shape[0], : resized.shape[1]] = resized
         # These upstream checkpoints expect BGR values in 0..255, without normalization.
         tensor = np.ascontiguousarray(padded.transpose(2, 0, 1)[None], dtype=np.float32)
-        predictions = self.session.run(None, {self.input.name: tensor})[0][0]
+        with self.guard:
+            predictions = self.session.run(None, {self.input.name: tensor})[0][0]
         if predictions.shape != (len(self.grid), 85):
             raise ValueError("Unsupported output: use an official undecoded YOLOX COCO ONNX model.")
         scores = predictions[:, 4] * predictions[:, 5]  # COCO class 0 = person

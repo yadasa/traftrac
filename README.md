@@ -86,7 +86,12 @@ The previous Streamlit preview refreshed about twice per second. The current int
 uses a native HTML video player and a canvas overlay. Display no longer waits for inference.
 The status beside the video distinguishes measured display FPS from tracking updates.
 
-Only one captured JPEG can be awaiting inference at a time. A slow detector therefore
+Test video samples the original recording at a fixed frame stride, paced by the native
+player. A 25 fps file with a 20 fps target uses every other frame. If tracking falls
+behind, the player shows the delay and finishes processing after the video ends.
+The USB preview can stay open during a video test. Finish the test before starting a service.
+
+For the browser webcam, only one captured JPEG can be awaiting inference at a time. A slow detector therefore
 reduces tracking frequency instead of building a queue of old frames. Files use video
 presentation time; cameras use a monotonic clock. Live boxes use short motion prediction
 and expire when stale. Saved playback interpolates between observed boxes. These display
@@ -122,7 +127,9 @@ attendance. Temporary tracking IDs do not identify attendees.
 
 Each tracked box's bottom-center point must move across the finite line, clear a small
 stability buffer, and remain on the new side for consecutive observations. Tracks retain
-state across short gaps. A person can enter, leave, and return. Negative estimates are
+state across short gaps. Before a return counts, the track must clear twice the margin
+or remain across the line for another confirmation sequence. An immediate shallow
+turnaround may be missed. Negative estimates are
 kept and flagged, so an incorrect starting count or missed crossing remains visible.
 Every run creates a separate session.
 

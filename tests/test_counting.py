@@ -26,6 +26,15 @@ def run_positions(positions, *, reverse=False, x=50):
     return events
 
 
+def test_shallow_departure_then_jump_to_background_is_not_a_return():
+    from traftrac.passage import PassageGate
+
+    g = PassageGate((0, 0.5), (1, 0.5), CountingConfig(crossing_margin=0.025))
+    positions = [0.40, 0.51, 0.533, 0.532, 0.463, 0.462, 0.46, 0.46, 0.46]
+    events = [e for i, y in enumerate(positions) for e in g.update([(12, (0.7, y))], i * 0.08)]
+    assert events == [(12, "out")]
+
+
 def test_same_person_can_enter_leave_and_reenter():
     path = [
         70,

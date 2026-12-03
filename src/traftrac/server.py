@@ -207,7 +207,7 @@ def create_app(root: Path | None = None, detector_factory=None):
         await active.acquire()
         worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="traftrac-count")
         loop = asyncio.get_running_loop()
-        engine = store = tracking_file = None
+        engine = store = tracking_file = recording = None
         completed = False
 
         async def in_worker(fn, *args):
@@ -228,6 +228,12 @@ def create_app(root: Path | None = None, detector_factory=None):
                 raise ValueError("Disconnect cameras on Today before opening a browser webcam.")
             source = media.get(start["media_id"]) if mode == "recording" else None
             await socket.send_json({"type": "loading", "message": "Getting the tracking ready…"})
+
+            if source and start.get("native_frames"):
+                from traftrac.recording import Recording
+
+                recording = await in_worker(Recording, source, fps)
+                fps = recording.rate
 
             def prepare():
                 from traftrac.detector import prepare_detector
@@ -285,6 +291,18 @@ def create_app(root: Path | None = None, detector_factory=None):
                     "provider": getattr(engine.detector, "provider", "CPUExecutionProvider"),
                 }
             )
+
+            async def advance(until, limit=None):
+                taken = 0
+                while limit is None or taken < limit:
+                    item = await in_worker(recording.step, engine, until)
+                    if item is None:
+                        break
+                    tracking_file.write(json.dumps(item, separators=(",", ":")) + "\n")
+                    await socket.send_json({**item, "native": True})
+                    taken += 1
+                tracking_file.flush()
+
             from traftrac.live import decode_packet
 
             while True:
@@ -293,7 +311,16 @@ def create_app(root: Path | None = None, detector_factory=None):
                     break
                 if message.get("text"):
                     command = json.loads(message["text"])
+                    if recording and command.get("type") == "playhead":
+                        seconds = float(command["seconds"])
+                        if not 0 <= seconds < 1e8:
+                            raise ValueError("Invalid playback time.")
+                        await advance(seconds, 6)
+                        await socket.send_json({"type": "caught_up"})
+                        continue
                     if command.get("type") == "finish":
+                        if recording and command.get("complete"):
+                            await advance(float("inf"))
                         status = "complete" if command.get("complete") else "stopped"
                         await in_worker(engine.finish, status)
                         completed = True
@@ -323,6 +350,8 @@ def create_app(root: Path | None = None, detector_factory=None):
             except (RuntimeError, WebSocketDisconnect):
                 pass
         finally:
+            if recording:
+                await in_worker(recording.close)
             if tracking_file:
                 tracking_file.close()
             if engine and not engine.finished:

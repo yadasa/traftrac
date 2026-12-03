@@ -21,6 +21,27 @@ class TrackSmoother {
     ctx.stroke();
     ctx.restore();
   }
+  static crossings(ctx, [x, y], recent) {
+    if (!recent.length) return;
+    const arrivals = recent.filter((e) => e.direction === "in").length,
+      exits = recent.length - arrivals;
+    const label = [
+      arrivals ? "+" + arrivals + " in" : "",
+      exits ? "−" + exits + " out" : "",
+    ]
+      .filter(Boolean)
+      .join("   ");
+    ctx.save();
+    ctx.font = "bold 14px Arial";
+    ctx.textAlign = "center";
+    ctx.globalAlpha = 1;
+    const width = ctx.measureText(label).width + 16;
+    ctx.fillStyle = "#154938";
+    ctx.fillRect(x - width / 2, y - 12, width, 24);
+    ctx.fillStyle = "white";
+    ctx.fillText(label, x, y + 5);
+    ctx.restore();
+  }
   static sides(ctx, m, n) {
     ctx.save();
     ctx.font = "600 11px Arial";

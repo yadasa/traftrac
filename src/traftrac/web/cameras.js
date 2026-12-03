@@ -962,21 +962,11 @@ function animate() {
               latest.seconds - e.seconds - view.camera.latency_ms / 1000 < 1.2,
           )
         : [];
-      if (recent.length) {
-        const n = recent.filter((e) => e.direction === "in").length,
-          m = recent.length - n;
-        const label = [n ? "+" + n + " in" : "", m ? "−" + m + " out" : ""]
-          .filter(Boolean)
-          .join("  ");
-        const x = ((a[0] + b[0]) * rect.w) / 2,
-          y = ((a[1] + b[1]) * rect.h) / 2;
-        ctx.font = "bold 14px Arial";
-        const size = ctx.measureText(label).width;
-        ctx.fillStyle = "#154938";
-        ctx.fillRect(x - size / 2 - 6, y - 12, size + 12, 24);
-        ctx.fillStyle = "white";
-        ctx.fillText(label, x - size / 2, y + 5);
-      }
+      TrackSmoother.crossings(
+        ctx,
+        [((a[0] + b[0]) * rect.w) / 2, ((a[1] + b[1]) * rect.h) / 2],
+        recent,
+      );
     }
     for (const person of view.motion.at(
       performance.now() / 1000 - view.offset - view.camera.latency_ms / 1000,

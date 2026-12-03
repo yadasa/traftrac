@@ -9,6 +9,8 @@ class Visit:
     side: int
     observed: float
     confirmations: int = 0
+    armed: bool = True
+    settled: int = 0
 
 
 class PassageGate:
@@ -40,11 +42,22 @@ class PassageGate:
                     self.visits[identity] = Visit(side, now)
                 continue
             visit.observed = now
+            if not visit.armed:
+                # A departing person may uncover a stationary background detection
+                # that inherits the same ID. Require clearance or sustained presence
+                # on the new side before accepting a return trip.
+                visit.settled = visit.settled + 1 if visit.side == side else 0
+                visit.armed = visit.side == side and (
+                    abs(offset) > 2 * self.margin or visit.settled >= self.threshold
+                )
+                continue
             if side == 0 or visit.side == side:
                 visit.confirmations = 0
                 continue
             visit.confirmations += 1
             if visit.confirmations >= self.threshold:
+                visit.armed = abs(offset) > 2 * self.margin
+                visit.settled = 0
                 visit.side = side
                 visit.confirmations = 0
                 events.append((identity, "in" if side == 1 else "out"))

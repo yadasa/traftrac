@@ -209,6 +209,14 @@ function gate(rect) {
   ctx.font = "600 10px Arial";
   ctx.fillStyle = "#f3f0e5";
   TrackSmoother.sides(ctx, mid, n);
+  if (!state.editing && state.events.length) {
+    const now = clock();
+    TrackSmoother.crossings(
+      ctx,
+      mid,
+      state.events.filter((e) => e.seconds <= now && e.seconds > now - 1.2),
+    );
+  }
   for (const [index, point] of [a, b].entries()) {
     ctx.beginPath();
     ctx.arc(...point, state.editing ? 8 : 4, 0, Math.PI * 2);
@@ -660,6 +668,10 @@ function sampleFrame() {
   state.inFlight = true;
   const sequence = state.sequence++,
     socket = state.socket;
+  if (state.mode === "recording" && state.media?.info?.fps > 0) {
+    socket.send(JSON.stringify({ type: "playhead", seconds }));
+    return;
+  }
   captureCtx.drawImage(video, 0, 0, capture.width, capture.height);
   capture.toBlob(
     async (blob) => {
@@ -692,8 +704,12 @@ function stats() {
       : state.sourceFps
         ? `${state.sourceFps.toFixed(0)} fps video`
         : "";
+  const lag =
+    state.mode === "recording" && state.latest
+      ? clock() - state.latest.seconds
+      : 0;
   $("frameStats").textContent = state.active
-    ? `${source} · ${state.trackingFps.toFixed(1)} fps tracking · ${state.latest?.inference_ms || 0} ms`
+    ? `${source} · ${state.trackingFps.toFixed(1)} fps tracking · ${lag > 0.55 ? lag.toFixed(1) + " s behind" : (state.latest?.inference_ms || 0) + " ms"}`
     : (state.mode === "recording" ? state.media : state.stream)
       ? `${source} · ${state.reviewing ? "saved tracking" : "native playback"}`
       : "No video open";
@@ -748,6 +764,7 @@ async function startCount() {
         width: capture.width,
         height: capture.height,
         fps: Number($("targetFps").value),
+        native_frames: state.mode === "recording" && state.media?.info?.fps > 0,
         source_fps: state.sourceFps,
         device: $("device").value,
         config: {
@@ -786,8 +803,13 @@ async function startCount() {
       await video.play().catch(() => {});
       return;
     }
-    if (data.type === "frame") {
+    if (data.type === "caught_up") {
       state.inFlight = false;
+      if (state.finishing) sendFinish();
+      return;
+    }
+    if (data.type === "frame") {
+      if (!data.native) state.inFlight = false;
       state.previous = state.latest;
       state.latest = data;
       motion.update(data.boxes, data.seconds);
@@ -812,7 +834,7 @@ async function startCount() {
           : 0;
       if (data.events.length) renderEvents();
       stats();
-      if (state.finishing) sendFinish();
+      if (state.finishing && !data.native) sendFinish();
       return;
     }
     if (data.type === "finished") {
@@ -1019,6 +1041,7 @@ async function showSamples() {
             method: "POST",
           });
           await useMedia(media);
+          if (media.info.use_frame_clock) $("margin").value = "0.015";
           $("samplesDialog").close();
         } catch (e) {
           detail.textContent = e.message;

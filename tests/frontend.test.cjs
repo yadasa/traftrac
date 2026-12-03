@@ -138,8 +138,8 @@ function player() {
   };
 }
 
-async function start(harness) {
-  harness.controller.state.media = { id: "media" };
+async function start(harness, info) {
+  harness.controller.state.media = { id: "media", info };
   await harness.controller.startCount();
   const socket = harness.sockets[0];
   socket.onopen();
@@ -149,6 +149,34 @@ async function start(harness) {
   });
   return socket;
 }
+
+test("original recording frames drain before sending finish", async () => {
+  const h = player(),
+    socket = await start(h, { fps: 25 });
+  h.controller.sampleFrame();
+  assert.equal(JSON.parse(socket.sent[0]).type, "playhead");
+  assert.equal(h.encoders.length, 0);
+  const finished = h.controller.finish(true);
+  await socket.onmessage({
+    data: JSON.stringify({
+      type: "frame",
+      native: true,
+      seconds: 0,
+      boxes: [],
+      events: [],
+      inside: 0,
+      inflow: 0,
+      outflow: 0,
+    }),
+  });
+  assert.equal(socket.sent.length, 1);
+  await socket.onmessage({ data: JSON.stringify({ type: "caught_up" }) });
+  assert.equal(JSON.parse(socket.sent[1]).type, "finish");
+  await socket.onmessage({
+    data: JSON.stringify({ type: "finished", session_id: "session" }),
+  });
+  await finished;
+});
 
 test("finish during JPEG encoding drains the last frame, then saves exactly once", async () => {
   const h = player();
