@@ -4,6 +4,8 @@ import math
 from dataclasses import dataclass
 from statistics import median
 
+from traftrac.config import door_corners
+
 
 @dataclass
 class Visit:
@@ -36,8 +38,11 @@ class PassageGate:
         self.sign = -1 if reverse else 1
         self.margin = config.crossing_margin * self.sy
         if config.door_box:
-            x, y, r, b = config.door_box
-            depth = abs(self.dy) * (r - x) * self.sx + abs(self.dx) * (b - y) * self.sy
+            offsets = [
+                self.dy * x * self.sx - self.dx * y * self.sy
+                for x, y in door_corners(config.door_box)
+            ]
+            depth = max(offsets) - min(offsets)
             self.margin = config.crossing_margin * depth
         self.threshold = config.crossing_threshold
         self.timeout = config.lost_seconds

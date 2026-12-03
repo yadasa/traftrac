@@ -14,7 +14,7 @@ import cv2
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
-from traftrac.config import CountingConfig
+from traftrac.config import CountingConfig, door_corners
 from traftrac.passage import PassageGate
 from traftrac.site_config import Camera, Door
 
@@ -117,10 +117,7 @@ class DoorFusion:
             mirrored = np.linalg.det(inv) * inv[2, 2] < 0
             self.lines[cid] = dict(line_start=a, line_end=b, reverse=bool(mirrored) ^ door.reverse)
             if door.door_box:
-                x, y, r, bottom = door.door_box
-                self.lines[cid]["outline"] = [
-                    project(p) for p in ((x, y), (r, y), (r, bottom), (x, bottom))
-                ]
+                self.lines[cid]["outline"] = [project(p) for p in door_corners(door.door_box)]
 
     def clusters(self, frames, now):
         clusters = []

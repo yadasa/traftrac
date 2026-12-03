@@ -39,7 +39,8 @@ interface remains in `app.py` for reference; install `.[legacy]` to run it separ
    **Four arrive, two leave** shows two couples entering a shop and one leaving at 25 fps.
    The station clip has several groups and a 30 fps source. Credits stay beside the player.
 2. Name the count and enter how many people are already inside.
-3. Select **Door box** and drag the corners around the entrance. Drag the center
+3. Select **Door box** and drag each corner independently to outline the entrance.
+   Moving the upper corners keeps a floor-level threshold aligned. Drag the center
    of the dashed threshold to the floor where feet cross. Drag the arrowhead to point
    inside. Drag the interior to move the whole box, or drag outside it to draw a new one.
    For a single threshold, use **Place line**. **Full screen** keeps the doorway, tracks
@@ -48,7 +49,8 @@ interface remains in `app.py` for reference; install `.[legacy]` to run it separ
    Pause with the video's controls; **Finish count** saves the processed portion.
    Reaching the end saves automatically. Seeking during a count stops it to avoid counting a
    section twice. A new count starts the recording from the beginning.
-5. Replay a saved count with its tracking overlay, inspect the timeline, or download
+5. Select any crossing in a saved recording to play from two seconds before it.
+   Inspect the timeline or download
    the timeline CSV and HTML report. **Past counts** reopens saved work.
 
 In box mode, recording analysis uses the source pixels around the doorway. A count

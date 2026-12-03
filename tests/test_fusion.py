@@ -89,6 +89,18 @@ def test_floor_projection_maps_corresponding_corners():
     assert np.allclose(mapping.project(OTHER[2]), [3, 4])
 
 
+def test_skewed_door_projects_its_actual_corners_into_each_camera():
+    _, cameras = system()
+    points = [[0.05, 0.2], [0.95, 0.1], [0.95, 0.8], [0.05, 0.9]]
+    door = Door("door", "Main", mode="fused", width=3, depth=3, door_box=points)
+    fusion = DoorFusion(door, cameras, CountingConfig())
+    for camera in cameras:
+        matrix = FloorMap(camera.floor_points, 3, 3).matrix
+        for target, projected in zip(points, fusion.lines[camera.id]["outline"]):
+            x, y, z = matrix @ [*projected, 1]
+            assert [x / z / 3, y / z / 3] == pytest.approx(target)
+
+
 def test_overlapping_cameras_count_one_person_once():
     fusion, events = sequence()
     assert len(events) == 1

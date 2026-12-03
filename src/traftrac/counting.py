@@ -7,7 +7,7 @@ from trackers import BoTSORTTracker, ByteTrackTracker
 from trackers.reid.config import ReIDConfig
 
 from traftrac.appearance import TorsoColorEncoder
-from traftrac.config import CountingConfig
+from traftrac.config import CountingConfig, door_corners
 from traftrac.continuity import TrackContinuity
 from traftrac.passage import PassageGate
 
@@ -26,7 +26,8 @@ class Crossing:
 
 def door_region(box):
     """Leave room to see people approach and move beyond the threshold."""
-    x, y, r, b = box
+    xs, ys = zip(*door_corners(box))
+    x, y, r, b = min(xs), min(ys), max(xs), max(ys)
     dx, dy = (r - x) * 0.65, (b - y) * 0.65
     return (max(0, x - dx), max(0, y - dy), min(1, r + dx), min(1, b + dy))
 

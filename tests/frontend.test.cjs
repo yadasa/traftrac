@@ -25,12 +25,29 @@ function player() {
       clientWidth: 640,
       clientHeight: 480,
       classList: { add() {}, remove() {}, toggle() {} },
-      append() {},
-      prepend() {},
-      replaceChildren() {},
-      setAttribute() {},
+      children: [],
+      getBoundingClientRect() {
+        return { bottom: 300 };
+      },
+      matches() {
+        return false;
+      },
+      append(...items) {
+        this.children.push(...items);
+      },
+      prepend(...items) {
+        this.children.unshift(...items);
+      },
+      replaceChildren(...items) {
+        this.children = items;
+      },
+      setAttribute(k, v) {
+        this[k] = v;
+      },
       addEventListener() {},
-      removeAttribute() {},
+      removeAttribute(k) {
+        delete this[k];
+      },
       load() {},
       getContext: () => ({ drawImage() {} }),
       toBlob: (callback) => encoders.push(callback),
@@ -167,18 +184,48 @@ test("door handles rotate, move and resize a finite threshold", () => {
     assert.equal(handle.key, key);
     g = D.move(handle, q, w, h);
     for (const pt of [g.line_start, g.line_end])
-      pt.forEach((v, i) =>
-        assert.ok(v >= g.door_box[i] && v <= g.door_box[i + 2]),
-      );
+      assert.ok(D.contains(g.door_box, pt));
   };
   drag([0.5, 0.6], [0.5, 0.7], "center");
   drag([0.5, 0.7 - 34 / h], [0.6, 0.7], "arrow");
   assert.ok(D.direction(g, w, h)[0] > 0.999);
   drag([0.3, 0.48], [0.2, 0.41], "0");
   drag([0.25, 0.46], [0, 0], "move");
-  assert.equal(g.door_box[0], 0);
+  assert.equal(g.door_box[0][0], 0);
 });
 
+test("dragging any one corner preserves the other three and follows the angled edge", () => {
+  const D = player().controller.DoorGuide;
+  const legacy = {
+    door_box: [0.2, 0.2, 0.8, 0.8],
+    line_start: [0.2, 0.65],
+    line_end: [0.8, 0.65],
+  };
+  const initial = D.corners(legacy.door_box);
+  for (const [i, p] of initial.entries()) {
+    const handle = D.pick(legacy, p, 640, 480);
+    assert.equal(handle.key, String(i));
+    const g = D.move(handle, [p[0] - 0.08, p[1] - 0.05], 640, 480);
+    for (let j = 0; j < 4; j++)
+      if (j !== i) assert.deepEqual([...g.door_box[j]], [...initial[j]]);
+    assert.ok(
+      D.contains(g.door_box, g.line_start) &&
+        D.contains(g.door_box, g.line_end),
+    );
+    if (i < 2) {
+      assert.equal(g.line_start[1], 0.65);
+      assert.equal(g.line_end[1], 0.65);
+    } else assert.notEqual(g.line_start[1], g.line_end[1]);
+    assert.equal(D.move(handle, initial[(i + 2) % 4], 640, 480), null);
+    for (const key of ["center", "arrow"]) {
+      const update = D.move({ key, g, p }, [0.36, 0.45], 640, 480);
+      assert.ok(
+        D.contains(g.door_box, update.line_start) &&
+          D.contains(g.door_box, update.line_end),
+      );
+    }
+  }
+});
 async function start(harness, info) {
   harness.controller.state.media = { id: "media", info };
   await harness.controller.startCount();
@@ -322,62 +369,60 @@ test("a saved webcam count retains its duration without a replay video", async (
   assert.equal(h.controller.clock(), 123);
 });
 
-test("saved recordings distinguish future crossings from an empty count", async () => {
-  const h = player();
-  h.saved.events = [{ seconds: 8.75, direction: "in" }];
-  h.get("video").duration = 60;
+test("every saved crossing plays with two seconds of lead-in, clamped at zero", async () => {
+  const h = player(),
+    v = h.get("video");
+  h.saved.events = [
+    { seconds: 1, direction: "out" },
+    { seconds: 8.75, direction: "in" },
+  ];
+  v.duration = 60;
   await h.controller.loadSession("saved", true);
-  assert.equal(h.get("eventTotal").textContent, "0 of 1");
-  const jump = h.get("jumpCrossing");
-  jump.value = "0";
-  jump.onchange();
-  assert.equal(h.get("video").currentTime, 8.76);
+  assert.equal(h.get("eventTotal").textContent, "0 of 2");
+  const buttons = h.get("events").children.map((row) => row.children[0]);
+  v.pause();
+  await buttons[1].onclick();
+  assert.equal(v.paused, false);
+  assert.equal(v.currentTime, 6.75);
+  await buttons[0].onclick();
+  assert.equal(v.currentTime, 0);
+  assert.equal(buttons[0]["aria-label"], "Replay Out at 00:01.0");
 });
-test("replay leaves crossing rows untouched between events and updates on seek", async () => {
-  const h = player();
+test("replay preserves rows and animates only new arrivals, including simultaneous crossings", async () => {
+  const h = player(),
+    v = h.get("video"),
+    list = h.get("events");
   h.saved.events = [3, 7, 21.6, 22.2, 31.6, 31.6].map((seconds, i) => ({
     seconds,
     direction: i === 5 ? "out" : "in",
   }));
-  const writes = [],
-    rows = [],
-    list = h.get("events");
-  list.replaceChildren = (...added) => {
-    rows.splice(0, rows.length, ...added);
-    writes.push(added);
-  };
-  list.prepend = (...added) => {
-    rows.unshift(...added);
-    writes.push(added);
-  };
-  Object.defineProperty(list, "childElementCount", { get: () => rows.length });
-  list.lastElementChild = { remove: () => rows.pop() };
   await h.controller.loadSession("saved");
-  assert.deepEqual(writes, [[]]);
-  function at(seconds) {
-    h.get("video").currentTime = seconds;
+  const rows = list.children.slice(),
+    animations = [];
+  rows.forEach((row, i) => {
+    row.classList.add = () => animations.push(i);
+  });
+  function at(t) {
+    v.currentTime = t;
     h.controller.syncReplay();
   }
-  h.get("video").paused = false;
-  h.get("video").seeking = true;
+  v.paused = false;
+  v.seeking = true;
   at(21.6);
-  assert.equal(rows[0].onanimationend, undefined);
-  h.get("video").seeking = false;
+  v.seeking = false;
   for (const t of [21.9, 22.1, 22.2, 22.3, 31, 31.6, 32]) at(t);
-  assert.deepEqual(
-    writes.map((added) => added.length),
-    [0, 3, 1, 2],
-  );
-  assert.equal(rows.length, 5);
-  assert.equal(rows[2], writes[2][0]);
-  assert.ok(rows.slice(0, 3).every((row) => row.onanimationend));
+  assert.deepEqual(animations, [3, 4, 5]);
+  assert.equal(list.children.length, 6);
+  rows.forEach((row, i) => assert.equal(list.children[i], row));
+  assert.equal(rows[5]["aria-current"], "time");
   assert.equal(h.get("eventTotal").textContent, "6 of 6");
-  assert.equal(writes.at(-1)[0].className, "out");
   at(21.8);
-  assert.equal(rows[0].onanimationend, undefined);
+  assert.equal(rows[5]["aria-current"], undefined);
+  assert.equal(rows[2]["aria-current"], "time");
   assert.equal(h.get("eventTotal").textContent, "3 of 6");
   at(0);
-  assert.deepEqual(writes.at(-1), []);
+  assert.equal(rows[2]["aria-current"], undefined);
+  assert.deepEqual(animations, [3, 4, 5]);
 });
 
 test("opening a saved recording shows the count at its initial playhead", async () => {

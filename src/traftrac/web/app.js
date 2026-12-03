@@ -362,50 +362,108 @@ function drawOverlay() {
   }
   ctx.globalAlpha = 1;
 }
+function crossingRow(event, replay) {
+  const li = document.createElement("li");
+  li.className = event.direction;
+  const arrow = document.createElement("span");
+  arrow.className = "event-arrow";
+  arrow.textContent = event.direction === "in" ? "↓" : "↑";
+  const label = document.createElement("span");
+  label.textContent = event.direction === "in" ? "In" : "Out";
+  const time = document.createElement("time");
+  const tenths = Math.round(event.seconds * 10);
+  time.textContent = timeLabel(tenths / 10) + "." + (tenths % 10);
+  if (replay) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute(
+      "aria-label",
+      "Replay " + label.textContent + " at " + time.textContent,
+    );
+    button.append(arrow, label, time);
+    button.onclick = async () => {
+      if (!state.reviewing || state.active) return;
+      setEditing(false);
+      video.currentTime = Math.max(
+        0,
+        Math.min(video.duration || Infinity, event.seconds - 2),
+      );
+      const bounds = video.getBoundingClientRect();
+      if (bounds.bottom < bounds.height * 0.75)
+        video.scrollIntoView({ block: "center" });
+      try {
+        await video.play();
+      } catch (error) {
+        if (error.name !== "AbortError")
+          notice("Press Play to resume the recording.");
+      }
+    };
+    li.append(button);
+  } else li.append(arrow, label, time);
+  return li;
+}
+
+function slideIn(row) {
+  row.classList.add("arriving");
+  row.onanimationend = () => row.classList.remove("arriving");
+}
+
 let lastEventView;
 function renderEvents(count = state.events.length, animate = false) {
   const events = state.events;
-  const total = state.reviewing && state.events.length;
-  if (
-    lastEventView?.events === events &&
-    lastEventView.count === count &&
-    lastEventView.total === total
-  )
+  const replay = state.reviewing && events.length > 0;
+  const same =
+    lastEventView?.events === events && lastEventView.replay === replay;
+  const previous = same ? lastEventView.count : 0;
+  if (same && previous === count) return;
+  lastEventView = { events, count, replay };
+  $("eventTotal").textContent = replay ? count + " of " + events.length : count;
+  const list = $("events");
+  if (replay) {
+    // Keep every crossing reachable and preserve focus while the playhead moves.
+    if (!same) {
+      list.replaceChildren();
+      for (const event of events) list.append(crossingRow(event, true));
+      list.scrollTop = 0;
+    }
+    const rows = list.children;
+    if (previous) rows[previous - 1].removeAttribute("aria-current");
+    for (
+      let i = Math.min(previous, count);
+      i < Math.max(previous, count);
+      i++
+    ) {
+      rows[i].classList.toggle("passed", i < count);
+      if (animate && same && i < count) slideIn(rows[i]);
+      else rows[i].classList.remove("arriving");
+    }
+    if (count) rows[count - 1].setAttribute("aria-current", "time");
+    // Scroll only the list, and leave it alone while someone is choosing a row.
+    if (!list.matches(":hover, :focus-within")) {
+      const current = rows[Math.max(0, count - 1)];
+      const top = current.offsetTop;
+      const bottom = top + current.offsetHeight;
+      if (top < list.scrollTop) list.scrollTop = top;
+      else if (bottom > list.scrollTop + list.clientHeight)
+        list.scrollTop = bottom - list.clientHeight;
+    }
     return;
-  const previous = lastEventView;
-  lastEventView = { events, count, total };
-  $("jumpCrossing").hidden = !total;
-  $("eventTotal").textContent = total ? count + " of " + total : count;
-  const advancing =
-    animate && previous?.events === events && previous.count < count;
-  const first = Math.max(advancing ? previous.count : 0, count - 5);
-  const rows = [];
-  if (!count && !total) {
+  }
+  if (!count) {
     const li = document.createElement("li");
     li.className = "quiet";
     li.textContent = "No crossings";
-    rows.push(li);
+    list.replaceChildren(li);
+    return;
   }
-  for (const event of events.slice(first, count).reverse()) {
-    const li = document.createElement("li");
-    li.className = event.direction === "out" ? "out" : "in";
-    if (advancing) {
-      li.classList.add("arriving");
-      li.onanimationend = () => li.classList.remove("arriving");
-    }
-    const arrow = document.createElement("span");
-    arrow.className = "event-arrow";
-    arrow.textContent = event.direction === "in" ? "↓" : "↑";
-    const label = document.createElement("span");
-    label.textContent = event.direction === "in" ? "In" : "Out";
-    const t = document.createElement("time");
-    t.textContent = timeLabel(event.seconds);
-    li.append(arrow, label, t);
-    rows.push(li);
-  }
-  const list = $("events");
-  if (advancing && previous.count) {
-    // Keep existing rows attached so their animations can finish uninterrupted.
+  const advancing = animate && same && previous < count;
+  const first = Math.max(advancing ? previous : 0, count - 5);
+  const rows = events
+    .slice(first, count)
+    .reverse()
+    .map((event) => crossingRow(event, false));
+  if (advancing) rows.forEach(slideIn);
+  if (advancing && previous) {
     while (list.childElementCount + rows.length > 5)
       list.lastElementChild.remove();
     list.prepend(...rows);
@@ -778,7 +836,11 @@ function sampleFrame() {
     0.82,
   );
 }
-function stats() {
+let lastStatsUpdate = -Infinity;
+function stats(throttle = false) {
+  const now = performance.now();
+  if (throttle && now - lastStatsUpdate < 1000) return;
+  lastStatsUpdate = now;
   const source =
     state.displayFps > 0 && !video.paused
       ? `${state.displayFps.toFixed(1)} fps display`
@@ -789,11 +851,15 @@ function stats() {
     state.mode === "recording" && state.latest
       ? clock() - state.latest.seconds
       : 0;
-  $("frameStats").textContent = state.active
+  const value = state.active
     ? `${source} · ${state.trackingFps.toFixed(1)} fps tracking · ${lag > 0.55 ? lag.toFixed(1) + " s behind" : (state.latest?.inference_ms || 0) + " ms"}`
     : (state.mode === "recording" ? state.media : state.stream)
       ? `${source} · ${state.reviewing ? "saved tracking" : "native playback"}`
       : "No video open";
+  if ($("frameStats").textContent !== value) {
+    $("frameStats").textContent = value;
+    $("frameStats").title = value;
+  }
 }
 async function startCount() {
   const initial = Number($("initialInside").value);
@@ -916,7 +982,7 @@ async function startCount() {
             ((now - state.resultTimes[0]) / 1000)
           : 0;
       if (data.events.length) renderEvents(state.events.length, true);
-      stats();
+      stats(true);
       if (state.finishing && !data.native) sendFinish();
       return;
     }
@@ -1024,35 +1090,6 @@ async function loadSession(id, changeSource = true) {
   state.savedDuration = data.summary.duration_seconds;
   state.tracking = data.tracking;
   state.events = data.events;
-  const jump = $("jumpCrossing");
-  jump.replaceChildren();
-  if (state.reviewing && state.events.length) {
-    const prompt = document.createElement("option");
-    prompt.value = "";
-    prompt.textContent = "Jump to crossing";
-    jump.append(prompt);
-    state.events.forEach((e, i) => {
-      const option = document.createElement("option");
-      option.value = String(i);
-      const t = Math.round(e.seconds * 10);
-      option.textContent =
-        timeLabel(t / 10) +
-        "." +
-        (t % 10) +
-        " · " +
-        (e.direction === "in" ? "In" : "Out");
-      jump.append(option);
-    });
-    jump.onchange = () => {
-      if (jump.value === "") return;
-      video.pause();
-      video.currentTime = Math.min(
-        video.duration,
-        state.events[Number(jump.value)].seconds + 0.01,
-      );
-      jump.value = "";
-    };
-  }
   state.timeline = data.timeline;
   state.initial = data.summary.starting_inside;
   state.peak = data.summary.peak_inside;
@@ -1401,9 +1438,11 @@ video.addEventListener("seeking", () => {
   }
 });
 video.addEventListener("pause", () => {
+  stats();
   if (state.active && state.mode === "recording") status("Paused");
 });
 video.addEventListener("play", () => {
+  stats();
   if (state.active) status("Counting", true);
 });
 function syncReplay() {
@@ -1457,7 +1496,7 @@ if (video.requestVideoFrameCallback) {
         ? (metadata.presentedFrames - state.frameTimes[0].frames) /
           ((now - state.frameTimes[0].now) / 1000)
         : 0;
-    if (!state.active) stats();
+    if (!state.active) stats(true);
     video.requestVideoFrameCallback(frameLoop);
   };
   video.requestVideoFrameCallback(frameLoop);

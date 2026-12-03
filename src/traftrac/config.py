@@ -18,6 +18,36 @@ def data_directory() -> Path:
     return documents / "Codex" / "traftrac"
 
 
+def door_corners(box):
+    """Accept legacy [left, top, right, bottom] and clockwise image corners."""
+    if len(box) != 4:
+        raise ValueError("Use four door corners.")
+    if isinstance(box[0], (list, tuple)):
+        return box
+    x, y, r, b = box
+    if not (x < r and y < b):
+        raise ValueError("Invalid door box.")
+    return [(x, y), (r, y), (r, b), (x, b)]
+
+
+def validate_door(box, start, end):
+    def side(a, b, p):
+        return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+
+    points = door_corners(box)
+    for p in points:
+        if not isinstance(p, (list, tuple)) or len(p) != 2 or not all(0 <= v <= 1 for v in p):
+            raise ValueError("Invalid door corner.")
+    if any(max(axis) - min(axis) < 0.02 for axis in zip(*points)):
+        raise ValueError("Place the corners farther apart.")
+    for i, a in enumerate(points):
+        b = points[(i + 1) % 4]
+        if side(a, b, points[(i + 2) % 4]) <= 1e-5:
+            raise ValueError("The door corners must form a convex clockwise outline.")
+        if min(side(a, b, start), side(a, b, end)) < -1e-8:
+            raise ValueError("Place the threshold inside the door box.")
+
+
 @dataclass(frozen=True)
 class CountingConfig:
     # Normalized image coordinates allow the same calibration at different resolutions.
@@ -42,16 +72,7 @@ class CountingConfig:
         if math.dist(self.line_start, self.line_end) < 0.02:
             raise ValueError("Place the two line endpoints farther apart.")
         if self.door_box is not None:
-            x, y, right, bottom = self.door_box
-            if not (
-                0 <= x < right <= 1 and 0 <= y < bottom <= 1 and min(right - x, bottom - y) >= 0.02
-            ):
-                raise ValueError("Invalid door box.")
-            if not all(
-                x - 1e-8 <= px <= right + 1e-8 and y - 1e-8 <= py <= bottom + 1e-8
-                for px, py in (self.line_start, self.line_end)
-            ):
-                raise ValueError("Place the threshold inside the door box.")
+            validate_door(self.door_box, self.line_start, self.line_end)
         if self.initial_inside < 0:
             raise ValueError("Starting headcount cannot be negative.")
         if self.crossing_threshold < 1:

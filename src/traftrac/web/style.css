@@ -584,13 +584,11 @@ body:has(#stage.expanded) {
   pointer-events: none;
 }
 .player-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   padding: 13px 20px;
   border-bottom: 1px solid var(--rule);
-  gap: 10px;
-  flex-wrap: wrap;
+  gap: 6px;
 }
 .tracking-options {
   display: flex;
@@ -610,11 +608,15 @@ input[type="checkbox"] {
   accent-color: var(--green);
 }
 .frame-stats {
+  /* A change from milliseconds to seconds behind must never move the controls. */
   font:
-    9px/1.6 Consolas,
+    10px/16px Consolas,
     monospace;
+  height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--muted);
-  text-align: right;
 }
 .player-actions {
   padding: 18px 22px;
@@ -670,7 +672,6 @@ input[type="checkbox"] {
 }
 .field input,
 .field select,
-#jumpCrossing,
 #cameraSelect {
   width: 100%;
   min-height: 39px;
@@ -683,7 +684,6 @@ input[type="checkbox"] {
   transition: border-color 180ms ease;
 }
 .field input:focus,
-#jumpCrossing:focus,
 .field select:focus {
   border-color: var(--green);
 }
@@ -716,12 +716,22 @@ input[type="number"] {
   color: var(--muted);
 }
 .event-list {
-  --row-height: 40px;
+  --row-height: 44px;
+  position: relative;
   padding: 0;
   list-style: none;
   margin: 17px 0;
-  /* Keep downloads and the timeline still as the five latest rows fill in. */
-  min-height: calc(5 * var(--row-height));
+  height: calc(5 * var(--row-height));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #52615666 transparent;
+  scrollbar-gutter: stable;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .event-list {
+    scroll-behavior: smooth;
+  }
 }
 .event-list li {
   display: flex;
@@ -733,6 +743,35 @@ input[type="number"] {
 }
 .event-list li.arriving {
   animation: slide-in 240ms var(--ease);
+}
+.event-list button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 100%;
+  width: 100%;
+  padding: 0 8px;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+}
+.event-list button::after {
+  content: "";
+  border-block: 4px solid transparent;
+  border-left: 6px solid var(--green);
+}
+.event-list .passed button {
+  color: var(--ink);
+}
+.event-list [aria-current] button {
+  background: #d9e2d38a;
+  box-shadow: inset 3px 0 var(--green);
+}
+.event-list button:hover,
+.event-list button:focus-visible {
+  outline-offset: -2px;
+  background: var(--sage);
 }
 .event-list .quiet {
   color: var(--muted);
@@ -1003,9 +1042,6 @@ dialog::backdrop {
   .player-footer {
     padding: 13px 15px;
   }
-  .frame-stats {
-    text-align: left;
-  }
 }
 @media (max-width: 900px) {
   .sidebar {
@@ -1057,9 +1093,13 @@ dialog::backdrop {
     margin-bottom: 20px;
   }
   .details-card .detail-rule,
-  .details-card > .section-label,
-  .event-list {
+  .details-card > .section-label {
     display: none;
+  }
+  .details-card > .events-heading,
+  .details-card > .event-list,
+  .details-card > .downloads {
+    grid-column: 1 / -1;
   }
   .footnote {
     margin-top: 0;
@@ -1222,9 +1262,4 @@ dialog::backdrop {
 }
 #eventTotal {
   font-variant-numeric: tabular-nums;
-}
-#jumpCrossing {
-  min-width: 0;
-  align-self: center;
-  cursor: pointer;
 }
