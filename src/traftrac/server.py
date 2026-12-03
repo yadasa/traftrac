@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
@@ -11,7 +12,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile, WebSocket
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.websockets import WebSocketDisconnect
 
@@ -70,7 +71,12 @@ def create_app(root: Path | None = None, detector_factory=None):
             return JSONResponse(
                 {"detail": "Open Traftrac on this computer to change a count."}, status_code=403
             )
-        return await call_next(request)
+        response = await call_next(request)
+        if request.url.path.startswith("/static/") or response.headers.get(
+            "content-type", ""
+        ).startswith("text/html"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
 
     @app.get("/")
     def index(session: str = ""):
@@ -86,16 +92,54 @@ def create_app(root: Path | None = None, detector_factory=None):
 
         return {"samples": modern_samples(), "version": "0.4.0"}
 
+    def import_stream(path, name=None):
+        # Sample the latest frame count instead of queueing one response per frame.
+        counts = None
+
+        def progress(done, total):
+            nonlocal counts
+            counts = (done, total)
+
+        def register():
+            try:
+                return {"media": media.register(path, name, progress=progress)}
+            except Exception as exc:
+                if name is not None:  # Only remove our failed upload copy.
+                    path.unlink(missing_ok=True)
+                return {"error": str(exc) or "Could not open this recording."}
+
+        async def updates():
+            task = asyncio.create_task(asyncio.to_thread(register))
+            yield '{"phase":"prepare"}\n'
+            last = None
+            while not task.done():
+                await asyncio.wait({task}, timeout=0.35)
+                current = counts
+                if current and current != last:
+                    last = current
+                    done, total = current
+                    yield json.dumps({"phase": "convert", "done": done, "total": total}) + "\n"
+            yield json.dumps(task.result()) + "\n"
+
+        return StreamingResponse(
+            updates(),
+            media_type="application/x-ndjson",
+            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+        )
+
     @app.post("/api/media/local")
-    def local_file(payload: dict):
+    def local_file(payload: dict, progress: bool = False):
         try:
-            path = Path(str(payload.get("path", ""))).expanduser()
+            raw = str(payload.get("path", "")).strip().strip('"')
+            path = Path(re.sub(r"^/(?=[a-zA-Z]:/)", "", raw)).expanduser()
+            if progress:
+                return import_stream(path)
             return media.register(path)
         except (ValueError, OSError) as exc:
             raise HTTPException(400, str(exc)) from exc
 
     @app.post("/api/media/upload")
-    async def upload(file: UploadFile = File(...)):
+    async def upload(file: UploadFile = File(...), progress: bool = False):
         name = Path(file.filename or "recording.mp4").name
         path = root / "uploads" / uuid.uuid4().hex / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -107,6 +151,8 @@ def create_app(root: Path | None = None, detector_factory=None):
                     if size > 2 * 1024**3:
                         raise ValueError("For recordings over 2 GB, use the file path instead.")
                     output.write(chunk)
+            if progress:
+                return import_stream(path, name)
             return await asyncio.to_thread(media.register, path, name)
         except (ValueError, OSError) as exc:
             path.unlink(missing_ok=True)
@@ -121,6 +167,13 @@ def create_app(root: Path | None = None, detector_factory=None):
             return await asyncio.to_thread(media.register, path, details["name"], details)
         except (ValueError, OSError) as exc:
             raise HTTPException(400, str(exc)) from exc
+
+    @app.get("/api/media/{media_id}")
+    def media_info(media_id: str):
+        try:
+            return media.public(media.get(media_id))
+        except (ValueError, OSError) as exc:
+            raise HTTPException(404, str(exc)) from exc
 
     @app.get("/api/media/{media_id}/video")
     def video(media_id: str):
@@ -275,6 +328,7 @@ def create_app(root: Path | None = None, detector_factory=None):
                         "mode": mode,
                         "media_id": source["id"] if source else None,
                         "source_fps": start.get("source_fps"),
+                        "target_fps": start.get("fps"),
                         "width": width,
                         "height": height,
                         "provider": getattr(engine.detector, "provider", "CPUExecutionProvider"),

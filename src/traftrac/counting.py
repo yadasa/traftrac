@@ -24,6 +24,13 @@ class Crossing:
         return 1 if self.direction == "in" else -1
 
 
+def door_region(box):
+    """Leave room to see people approach and move beyond the threshold."""
+    x, y, r, b = box
+    dx, dy = (r - x) * 0.65, (b - y) * 0.65
+    return (max(0, x - dx), max(0, y - dy), min(1, r + dx), min(1, b + dy))
+
+
 class EntranceCounter:
     """One fresh tracker/line per run, including when a recording is reprocessed."""
 
@@ -71,8 +78,10 @@ class EntranceCounter:
         # A clipped box has no measured foot. Keep its ID for a short return.
         seen = tracked[tracked.xyxy[:, 3] < self.height * (self.visible_bottom - 0.003)]
         feet = seen.get_anchors_coordinates(sv.Position.BOTTOM_CENTER) / [self.width, self.height]
-        events = [
-            Crossing(frame, seconds, int(i), d)
-            for i, d in self.gate.update(zip(seen.tracker_id, feet), seconds)
+        rows = [
+            (i, p)
+            for i, p, b in zip(seen.tracker_id, feet, seen.xyxy)
+            if self.gate.reliable(i, b[3] - b[1], seconds)
         ]
+        events = [Crossing(frame, seconds, int(i), d) for i, d in self.gate.update(rows, seconds)]
         return tracked, events

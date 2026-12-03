@@ -148,39 +148,6 @@ async function saveConfig(draft) {
     if (latest.cameras) applyState(latest);
   }
 }
-function drawGate(ctx, a, b, reverse, w, h, color = "#dceab8") {
-  const A = [a[0] * w, a[1] * h],
-    B = [b[0] * w, b[1] * h];
-  ctx.strokeStyle = color;
-  ctx.fillStyle = color;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(...A);
-  ctx.lineTo(...B);
-  ctx.stroke();
-  const dx = B[0] - A[0],
-    dy = B[1] - A[1],
-    length = Math.hypot(dx, dy) || 1,
-    sign = reverse ? -1 : 1,
-    n = [(sign * dy) / length, (-sign * dx) / length],
-    m = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2],
-    t = [m[0] + n[0] * 24, m[1] + n[1] * 24];
-  ctx.beginPath();
-  ctx.moveTo(...m);
-  ctx.lineTo(...t);
-  ctx.lineTo(t[0] - n[0] * 6 + n[1] * 4, t[1] - n[1] * 6 - n[0] * 4);
-  ctx.moveTo(...t);
-  ctx.lineTo(t[0] - n[0] * 6 - n[1] * 4, t[1] - n[1] * 6 + n[0] * 4);
-  ctx.stroke();
-  TrackSmoother.sides(ctx, m, n);
-  for (const [i, p] of [A, B].entries()) {
-    ctx.beginPath();
-    ctx.arc(...p, 5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.font = "12px Arial";
-    ctx.fillText(i ? "B" : "A", p[0] + 8, p[1] - 7);
-  }
-}
 function imageRect(width, height, sourceWidth, sourceHeight) {
   const scale = Math.min(width / sourceWidth, height / sourceHeight),
     w = sourceWidth * scale,
@@ -952,9 +919,7 @@ function animate() {
         ? view.camera
         : null);
     if (gate) {
-      const a = gate.line_start,
-        b = gate.line_end;
-      drawGate(ctx, a, b, gate.reverse, rect.w, rect.h);
+      DoorGuide.draw(ctx, gate, rect.w, rect.h);
       const recent = latest.counting
         ? latest.events.filter(
             (e) =>
@@ -962,11 +927,7 @@ function animate() {
               latest.seconds - e.seconds - view.camera.latency_ms / 1000 < 1.2,
           )
         : [];
-      TrackSmoother.crossings(
-        ctx,
-        [((a[0] + b[0]) * rect.w) / 2, ((a[1] + b[1]) * rect.h) / 2],
-        recent,
-      );
+      TrackSmoother.crossings(ctx, [rect.w / 2, 24], recent);
     }
     for (const person of view.motion.at(
       performance.now() / 1000 - view.offset - view.camera.latency_ms / 1000,
@@ -1271,15 +1232,14 @@ function drawFloorLine() {
   ctx.clearRect(0, 0, c.width, c.height);
   ctx.fillStyle = "#d9e2d3";
   ctx.fillRect(0, 0, c.width, c.height);
-  drawGate(
-    ctx,
-    doorEdit.line_start,
-    doorEdit.line_end,
-    doorEdit.reverse,
-    c.width,
-    c.height,
-    "#176740",
-  );
+  const w = c.clientWidth || c.width,
+    h = c.clientHeight || c.height;
+  ctx.save();
+  ctx.scale(c.width / w, c.height / h);
+  DoorGuide.draw(ctx, doorEdit, w, h, true, "#176740");
+  ctx.restore();
+  $("boxFloor").setAttribute("aria-pressed", String(!!doorEdit.door_box));
+  $("floorCoordinates").parentElement.hidden = !!doorEdit.door_box;
   ctx.fillStyle = "#17221b";
   ctx.font = "18px Arial";
   for (const [label, x, y] of [
@@ -1321,22 +1281,23 @@ $("floorLine").onpointerdown = (event) => {
       (event.clientX - r.left) / r.width,
       (event.clientY - r.top) / r.height,
     ];
-  floorDrag =
-    Math.hypot(p[0] - doorEdit.line_start[0], p[1] - doorEdit.line_start[1]) <
-    Math.hypot(p[0] - doorEdit.line_end[0], p[1] - doorEdit.line_end[1])
-      ? "line_start"
-      : "line_end";
+  floorDrag = DoorGuide.pick(doorEdit, p, r.width, r.height);
   event.target.setPointerCapture(event.pointerId);
-  doorEdit[floorDrag] = p;
+};
+$("boxFloor").onclick = () => {
+  const r = $("floorLine").getBoundingClientRect();
+  doorEdit = DoorGuide.toggle(doorEdit, r.width, r.height);
+  floorInputs();
   drawFloorLine();
 };
 $("floorLine").onpointermove = (event) => {
   if (!floorDrag) return;
   const r = event.target.getBoundingClientRect();
-  doorEdit[floorDrag] = [
+  const p = [
     Math.max(0, Math.min(1, (event.clientX - r.left) / r.width)),
     Math.max(0, Math.min(1, (event.clientY - r.top) / r.height)),
   ];
+  doorEdit = DoorGuide.move(floorDrag, p, r.width, r.height) || doorEdit;
   drawFloorLine();
 };
 $("floorLine").onpointerup = () => {
@@ -1389,6 +1350,9 @@ $("removeDoor").onclick = async () => {
 };
 function setCalibrationMode(mode) {
   calibration.mode = mode;
+  calibration.drag = null;
+  $("boxCalibration").hidden = mode !== "line";
+  $("calibrationCoordinates").parentElement.hidden = false;
   const camera = calibration.camera;
   calibration.points =
     mode === "floor"
@@ -1493,6 +1457,26 @@ function calibrationPoint(event) {
     Math.max(0, Math.min(1, (event.clientY - bounds.top - r.y) / r.h)),
   ];
 }
+function calGuide() {
+  const [line_start, line_end] = calibration.points;
+  return {
+    line_start,
+    line_end,
+    reverse: calibration.camera.reverse,
+    door_box: calibration.camera.door_box || null,
+  };
+}
+function applyCalGuide(g) {
+  if (!g) return;
+  Object.assign(calibration.camera, g);
+  calibration.points = [g.line_start, g.line_end];
+  drawCalibration();
+}
+$("boxCalibration").onclick = () => {
+  const r = calibrationRect();
+  applyCalGuide(DoorGuide.toggle(calGuide(), r.w, r.h));
+  coordinateInputs();
+};
 function drawCalibration() {
   if (!calibration) return;
   const c = $("calibrationCanvas"),
@@ -1505,7 +1489,11 @@ function drawCalibration() {
   ctx.clearRect(0, 0, c.clientWidth, c.clientHeight);
   ctx.translate(r.x, r.y);
   if (calibration.mode === "line") {
-    drawGate(ctx, ...calibration.points, calibration.camera.reverse, r.w, r.h);
+    const g = calGuide();
+    DoorGuide.draw(ctx, g, r.w, r.h, true);
+    $("calibrationHint").textContent = DoorGuide.hint(g);
+    $("boxCalibration").setAttribute("aria-pressed", String(!!g.door_box));
+    $("calibrationCoordinates").parentElement.hidden = !!g.door_box;
     return;
   }
   const points = calibration.points.map((p) => [p[0] * r.w, p[1] * r.h]);
@@ -1546,6 +1534,12 @@ $("calibrationCanvas").onpointerdown = (event) => {
   if (configSaving) return;
   const p = calibrationPoint(event),
     limit = calibration.mode === "floor" ? 4 : 2;
+  if (calibration.mode === "line") {
+    const r = calibrationRect();
+    calibration.drag = DoorGuide.pick(calGuide(), p, r.w, r.h);
+    event.target.setPointerCapture(event.pointerId);
+    return;
+  }
   if (calibration.points.length < limit) {
     calibration.points.push(p);
     calibration.drag = calibration.points.length - 1;
@@ -1564,16 +1558,24 @@ $("calibrationCanvas").onpointerdown = (event) => {
   drawCalibration();
 };
 $("calibrationCanvas").onpointermove = (event) => {
-  if (calibration?.drag === null) return;
+  if (calibration?.drag == null) return;
+  if (calibration.mode === "line") {
+    const r = calibrationRect();
+    applyCalGuide(
+      DoorGuide.move(calibration.drag, calibrationPoint(event), r.w, r.h),
+    );
+    return;
+  }
   calibration.points[calibration.drag] = calibrationPoint(event);
   drawCalibration();
 };
-$("calibrationCanvas").onpointerup = () => {
-  if (calibration) {
-    calibration.drag = null;
-    coordinateInputs();
-  }
-};
+$("calibrationCanvas").onpointercancel = $("calibrationCanvas").onpointerup =
+  () => {
+    if (calibration) {
+      calibration.drag = null;
+      coordinateInputs();
+    }
+  };
 for (const [key, mode] of [
   ["calLine", "line"],
   ["calFloor", "floor"],
@@ -1581,6 +1583,7 @@ for (const [key, mode] of [
 ])
   $(key).onclick = () => setCalibrationMode(mode);
 $("resetCalibration").onclick = () => {
+  if (calibration.mode === "line") calibration.camera.door_box = null;
   calibration.points =
     calibration.mode === "line"
       ? [
@@ -1620,6 +1623,7 @@ $("saveCalibration").onclick = async () => {
       camera.line_start = p[0];
       camera.line_end = p[1];
       camera.reverse = calibration.camera.reverse;
+      camera.door_box = calibration.camera.door_box || null;
     }
     await saveConfig(draft);
     $("calibrationDialog").close();

@@ -4,12 +4,13 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Today · Traftrac</title>
-    <link rel="stylesheet" href="/static/style.css" />
+    <link rel="stylesheet" href="/static/style.css?v=door3" />
     <link rel="stylesheet" href="/static/cameras.css" />
     <link rel="stylesheet" href="/static/today.css" />
     <script src="/static/motion.js" defer></script>
+    <script src="/static/door-guide.js" defer></script>
     <script src="/static/dashboard-utils.js" defer></script>
-    <script type="module" src="/static/cameras.js"></script>
+    <script type="module" src="/static/cameras.js?v=door3"></script>
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
@@ -391,6 +392,8 @@
             height="330"
             aria-label="Shared floor counting line"
           ></canvas
+          ><button type="button" class="button small secondary" id="boxFloor">
+            Door box</button
           ><button class="text-button" id="reverseFloor" type="button">
             Reverse direction
           </button>
@@ -513,6 +516,12 @@
       </div>
       <div class="dialog-actions">
         <button class="text-button" id="resetCalibration">Reset</button
+        ><button
+          type="button"
+          class="button small secondary"
+          id="boxCalibration"
+        >
+          Door box</button
         ><button class="text-button" id="reverseCalibration">
           Reverse direction</button
         ><button class="button primary" id="saveCalibration">Save</button>

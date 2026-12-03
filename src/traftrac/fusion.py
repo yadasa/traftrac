@@ -8,7 +8,7 @@ Only new observed positions reach the crossing gate; predictions never count.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import cv2
 import numpy as np
@@ -89,7 +89,13 @@ class DoorFusion:
         self.door, self.config = door, config
         self.maps = {c.id: FloorMap(c.floor_points, door.width, door.depth) for c in cameras}
         self.gate = PassageGate(
-            door.line_start, door.line_end, config, door.reverse, (door.width, door.depth)
+            door.line_start,
+            door.line_end,
+            replace(
+                config, door_box=door.door_box, line_start=door.line_start, line_end=door.line_end
+            ),
+            door.reverse,
+            (door.width, door.depth),
         )
         self.tracks: dict[int, WorldTrack] = {}
         self.next_id = 0
@@ -110,6 +116,11 @@ class DoorFusion:
             a, b = project(door.line_start), project(door.line_end)
             mirrored = np.linalg.det(inv) * inv[2, 2] < 0
             self.lines[cid] = dict(line_start=a, line_end=b, reverse=bool(mirrored) ^ door.reverse)
+            if door.door_box:
+                x, y, r, bottom = door.door_box
+                self.lines[cid]["outline"] = [
+                    project(p) for p in ((x, y), (r, y), (r, bottom), (x, bottom))
+                ]
 
     def clusters(self, frames, now):
         clusters = []

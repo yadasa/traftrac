@@ -26,6 +26,7 @@ function player() {
       clientHeight: 480,
       classList: { add() {}, remove() {}, toggle() {} },
       append() {},
+      prepend() {},
       replaceChildren() {},
       setAttribute() {},
       addEventListener() {},
@@ -85,6 +86,7 @@ function player() {
   };
   const context = vm.createContext({
     URLSearchParams,
+    structuredClone,
     document: {
       getElementById: get,
       createElement: element,
@@ -110,6 +112,13 @@ function player() {
     clearTimeout() {},
     fetch: async () => ({ ok: true, json: async () => saved }),
   });
+  vm.runInContext(
+    fs.readFileSync(
+      path.join(__dirname, "../src/traftrac/web/door-guide.js"),
+      "utf8",
+    ),
+    context,
+  );
   const source = fs.readFileSync(
     path.join(__dirname, "../src/traftrac/web/app.js"),
     "utf8",
@@ -123,7 +132,7 @@ function player() {
   );
   vm.runInContext(
     source +
-      "\nglobalThis.controller = { state, startCount, sampleFrame, finish, cameraMode, openCamera, closeCamera, clock, loadSession };",
+      "\nglobalThis.controller = { DoorGuide, expandPlayer, videoRect, state, startCount, sampleFrame, finish, cameraMode, openCamera, closeCamera, clock, loadSession };",
     context,
   );
   return {
@@ -137,6 +146,38 @@ function player() {
     cameraReady: (stream) => cameraResolve(stream),
   };
 }
+
+test("portrait full screen fits the whole video and preserves doorway coordinates", () => {
+  const { get, controller: c } = player();
+  Object.assign(get("video"), { videoWidth: 1392, videoHeight: 1840 });
+  Object.assign(get("overlay"), { clientWidth: 3840, clientHeight: 2160 });
+  c.expandPlayer(true);
+  const r = c.videoRect();
+  assert.ok(Math.abs(r.h - 2160) < 1e-6 && r.w > 1633 && r.w < 1635);
+  assert.ok(Math.abs(r.x * 2 + r.w - 3840) < 1e-6);
+  c.expandPlayer(false);
+});
+test("door handles rotate, move and resize a finite threshold", () => {
+  const D = player().controller.DoorGuide,
+    w = 600,
+    h = 900;
+  let g = D.toggle({ line_start: [0.3, 0.6], line_end: [0.7, 0.6] }, w, h);
+  const drag = (p, q, key) => {
+    const handle = D.pick(g, p, w, h);
+    assert.equal(handle.key, key);
+    g = D.move(handle, q, w, h);
+    for (const pt of [g.line_start, g.line_end])
+      pt.forEach((v, i) =>
+        assert.ok(v >= g.door_box[i] && v <= g.door_box[i + 2]),
+      );
+  };
+  drag([0.5, 0.6], [0.5, 0.7], "center");
+  drag([0.5, 0.7 - 34 / h], [0.6, 0.7], "arrow");
+  assert.ok(D.direction(g, w, h)[0] > 0.999);
+  drag([0.3, 0.48], [0.2, 0.41], "0");
+  drag([0.25, 0.46], [0, 0], "move");
+  assert.equal(g.door_box[0], 0);
+});
 
 async function start(harness, info) {
   harness.controller.state.media = { id: "media", info };
@@ -281,6 +322,17 @@ test("a saved webcam count retains its duration without a replay video", async (
   assert.equal(h.controller.clock(), 123);
 });
 
+test("saved recordings distinguish future crossings from an empty count", async () => {
+  const h = player();
+  h.saved.events = [{ seconds: 8.75, direction: "in" }];
+  h.get("video").duration = 60;
+  await h.controller.loadSession("saved", true);
+  assert.equal(h.get("eventTotal").textContent, "0 of 1");
+  const jump = h.get("jumpCrossing");
+  jump.value = "0";
+  jump.onchange();
+  assert.equal(h.get("video").currentTime, 8.76);
+});
 test("opening a saved recording shows the count at its initial playhead", async () => {
   const h = player();
   h.saved.summary.estimated_inside = 2;

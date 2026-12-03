@@ -20,7 +20,14 @@ class MediaLibrary:
         self.directory.mkdir(parents=True, exist_ok=True)
         self.prepare_lock = threading.Lock()
 
-    def register(self, source: Path, label: str | None = None, attribution: dict | None = None):
+    def register(
+        self,
+        source: Path,
+        label: str | None = None,
+        attribution: dict | None = None,
+        *,
+        progress=None,
+    ):
         source = source.resolve()
         # The app accepts local files, but remote URLs never become server fetch targets.
         info = inspect_video(source)
@@ -33,7 +40,11 @@ class MediaLibrary:
             "attribution": attribution or {},
         }
         (self.directory / f"{media_id}.json").write_text(json.dumps(data), encoding="utf-8")
-        self.browser_video(media_id)
+        try:
+            self.browser_video(media_id, progress)
+        except Exception:
+            (self.directory / f"{media_id}.json").unlink(missing_ok=True)
+            raise
         return self.public(data)
 
     @staticmethod
@@ -53,7 +64,7 @@ class MediaLibrary:
             raise ValueError("This recording has moved or was removed.")
         return data
 
-    def browser_video(self, media_id: str):
+    def browser_video(self, media_id: str, progress=None):
         data = self.get(media_id)
         source = Path(data["path"])
         if source.suffix.lower() in {".mp4", ".m4v", ".webm"}:
@@ -68,11 +79,11 @@ class MediaLibrary:
         target = self.directory / f"{media_id}-preview-v2.mp4"
         with self.prepare_lock:
             if not target.exists():
-                transcode(source, target)
+                transcode(source, target, progress)
         return target
 
 
-def transcode(source: Path, target: Path):
+def transcode(source: Path, target: Path, progress=None):
     """Keep all original frames; change the codec, never invent a higher source FPS."""
     temporary = target.with_name(f"{target.stem}.{uuid.uuid4().hex}.mp4")
     try:
@@ -85,6 +96,9 @@ def transcode(source: Path, target: Path):
             stream.height = int(original.height * scale) // 2 * 2
             stream.pix_fmt = "yuv420p"
             stream.options = {"crf": "22", "preset": "veryfast"}
+            total = original.frames if source.suffix.lower() not in {".mpg", ".mpeg"} else 0
+            if progress:
+                progress(0, total)
             for index, frame in enumerate(incoming.decode(video=0)):
                 frame = frame.reformat(width=stream.width, height=stream.height)
                 # MPEG decoders use 1/90000 ticks; retaining that base with
@@ -93,6 +107,8 @@ def transcode(source: Path, target: Path):
                 frame.time_base = Fraction(1, 1) / rate
                 for packet in stream.encode(frame):
                     output.mux(packet)
+                if progress:
+                    progress(index + 1, total)
             for packet in stream.encode():
                 output.mux(packet)
         os.replace(temporary, target)

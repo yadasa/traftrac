@@ -48,6 +48,6 @@ class Recording:
         if not ok:
             raise ValueError("Unreadable recording frame.")
         self.pending = False
-        if image.shape[:2] != (engine.height, engine.width):
+        if not engine.config.door_box and image.shape[:2] != (engine.height, engine.width):
             image = cv2.resize(image, (engine.width, engine.height))
         return engine.process(self.time, self.index, image)

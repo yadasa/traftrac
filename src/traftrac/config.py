@@ -33,6 +33,7 @@ class CountingConfig:
     model: str = "yolox_s"
     tracker: str = "bytetrack"
     appearance: bool = False
+    door_box: list | None = None
 
     def __post_init__(self):
         for point in (self.line_start, self.line_end):
@@ -40,12 +41,25 @@ class CountingConfig:
                 raise ValueError("Line endpoints must be x/y fractions between 0 and 1.")
         if math.dist(self.line_start, self.line_end) < 0.02:
             raise ValueError("Place the two line endpoints farther apart.")
+        if self.door_box is not None:
+            x, y, right, bottom = self.door_box
+            if not (
+                0 <= x < right <= 1 and 0 <= y < bottom <= 1 and min(right - x, bottom - y) >= 0.02
+            ):
+                raise ValueError("Invalid door box.")
+            if not all(
+                x - 1e-8 <= px <= right + 1e-8 and y - 1e-8 <= py <= bottom + 1e-8
+                for px, py in (self.line_start, self.line_end)
+            ):
+                raise ValueError("Place the threshold inside the door box.")
         if self.initial_inside < 0:
             raise ValueError("Starting headcount cannot be negative.")
         if self.crossing_threshold < 1:
             raise ValueError("Crossing confirmation must be at least one observation.")
         if not math.isfinite(self.crossing_margin) or not 0 <= self.crossing_margin <= 0.1:
-            raise ValueError("Crossing buffer must be between 0 and 10% of the image height.")
+            raise ValueError(
+                "Crossing buffer must be between 0 and 10% of the image height or doorway depth."
+            )
         if not 0 < self.detection_threshold <= self.activation_threshold <= 1:
             raise ValueError("Use 0 < detection threshold <= activation threshold <= 1.")
         if not math.isfinite(self.lost_seconds) or self.lost_seconds <= 0:

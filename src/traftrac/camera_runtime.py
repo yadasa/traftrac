@@ -15,7 +15,7 @@ import numpy as np
 
 from traftrac.analytics import flow_timeline
 from traftrac.capture import CameraReader
-from traftrac.counting import EntranceCounter
+from traftrac.counting import EntranceCounter, door_region
 from traftrac.fusion import DoorFusion, ViewFrame, align_views
 from traftrac.journal import SessionJournal
 from traftrac.site_config import ConfigFile
@@ -332,6 +332,7 @@ class CameraManager:
             settings = replace(
                 self.config.tracking,
                 line_start=camera.line_start,
+                door_box=camera.door_box,
                 line_end=camera.line_end,
                 reverse=camera.reverse,
                 initial_inside=0,
@@ -342,8 +343,12 @@ class CameraManager:
         elif counter.height != height or self.views[camera.id]["width"] != width:
             raise ValueError("Camera resolution changed. Restart cameras.")
         before = time.monotonic()
-        if camera.crop:
-            x1, y1, x2, y2 = (np.asarray(camera.crop) * [width, height, width, height]).astype(int)
+        region = camera.crop
+        if not region and camera.door_box and camera.door_id not in self.fusers:
+            region = door_region(camera.door_box)
+        if region:
+            x1, y1, x2, y2 = (np.asarray(region) * [width, height, width, height]).astype(int)
+            counter.visible_bottom = y2 / height
             detections = detector.detect(image[y1:y2, x1:x2])
             detections.xyxy += np.array([x1, y1, x1, y1])
         else:

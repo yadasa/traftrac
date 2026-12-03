@@ -1,3 +1,4 @@
+import json
 from fractions import Fraction
 
 import av
@@ -31,6 +32,19 @@ def test_preview_keeps_frame_rate_and_frames_and_supports_native_seeking(tmp_pat
         assert result.headers["content-type"] == "video/mp4"
         assert result.headers["content-range"].startswith("bytes 0-99/")
         assert len(result.content) == 100
+        upload = client.post(
+            "/api/media/upload?progress=true", files={"file": ("portrait.avi", source.read_bytes())}
+        )
+        rows = [json.loads(row) for row in upload.text.splitlines()]
+        assert rows[0]["phase"] == "prepare"
+        assert any(r.get("done", 0) > 0 for r in rows)
+        info = rows[-1]["media"]
+        assert client.get("/api/media/" + info["id"]).json() == info
+        assert "path" not in info
+        failed = client.post(
+            "/api/media/local?progress=true", json={"path": str(tmp_path / "missing.mp4")}
+        )
+        assert "error" in json.loads(failed.text.splitlines()[-1])
 
 
 def test_mpeg_preview_preserves_duration_when_decoder_clock_uses_90000_ticks(tmp_path):

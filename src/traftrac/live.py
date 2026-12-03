@@ -15,7 +15,7 @@ import cv2
 import numpy as np
 
 from traftrac.config import CountingConfig
-from traftrac.counting import EntranceCounter
+from traftrac.counting import EntranceCounter, door_region
 from traftrac.storage import Store
 
 HEADER = struct.Struct("<dI")
@@ -67,9 +67,19 @@ class LiveCount:
         if seconds <= self.last_seconds or frame_index <= self.last_frame:
             raise ValueError("Playback moved backwards. Finish this count and start a new one.")
         before = time.perf_counter()
-        tracked, events = self.counter.update(
-            self.detector.detect(frame), frame_index, seconds, frame
-        )
+        if self.config.door_box:
+            h, w = frame.shape[:2]
+            x, y, r, b = (np.array(door_region(self.config.door_box)) * [w, h, w, h]).astype(int)
+            detections = self.detector.detect(frame[y:b, x:r])
+            detections.xyxy = (detections.xyxy + [x, y, x, y]) * (
+                [self.width / w, self.height / h] * 2
+            )
+            self.counter.visible_bottom = b / h
+            if (w, h) != (self.width, self.height):
+                frame = cv2.resize(frame, (self.width, self.height))
+        else:
+            detections = self.detector.detect(frame)
+        tracked, events = self.counter.update(detections, frame_index, seconds, frame)
         elapsed = time.perf_counter() - before
         self.rate = 1 / max(0.001, elapsed)
         self.entered += sum(e.direction == "in" for e in events)

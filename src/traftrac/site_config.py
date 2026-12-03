@@ -33,6 +33,7 @@ class Door:
     reverse: bool = False
     merge_distance: float = 0.45
     max_skew: float = 0.2
+    door_box: list | None = None
 
     def __post_init__(self):
         identifier(self.id)
@@ -44,7 +45,7 @@ class Door:
             raise ValueError("Floor dimensions must be between 0.2 and 50 metres.")
         if not 0.05 <= self.merge_distance <= 2 or not 0.02 <= self.max_skew <= 1:
             raise ValueError("Invalid matching distance or synchronization window.")
-        CountingConfig(line_start=self.line_start, line_end=self.line_end)
+        CountingConfig(line_start=self.line_start, line_end=self.line_end, door_box=self.door_box)
 
 
 @dataclass
@@ -66,6 +67,7 @@ class Camera:
     line_end: tuple = (0.85, 0.6)
     reverse: bool = False
     crop: list | None = None
+    door_box: list | None = None
 
     def __post_init__(self):
         identifier(self.id)
@@ -98,7 +100,7 @@ class Camera:
             raise ValueError("Select a recording first.")
         if not math.isfinite(self.latency_ms) or not 0 <= self.latency_ms <= 5000:
             raise ValueError("Camera delay must be between 0 and 5000 ms.")
-        CountingConfig(line_start=self.line_start, line_end=self.line_end)
+        CountingConfig(line_start=self.line_start, line_end=self.line_end, door_box=self.door_box)
         if self.floor_points is not None:
             points = np.asarray(self.floor_points, dtype=np.float32)
             if points.shape != (4, 2) or not np.isfinite(points).all():

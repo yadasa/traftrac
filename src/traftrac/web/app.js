@@ -108,6 +108,7 @@ function numbers(inside, entered, exited) {
   state.inflow = entered;
   state.outflow = exited;
   state.peak = Math.max(state.peak, inside);
+  updateStageCounts();
   setNumber("inside", inside);
   setNumber("inflow", entered);
   setNumber("outflow", exited);
@@ -117,16 +118,32 @@ function numbers(inside, entered, exited) {
       "The estimate is below zero. Check the starting count and the direction of the line.",
     );
 }
+function updateStageCounts() {
+  $("stageCounts").textContent =
+    state.active || state.reviewing
+      ? state.inside +
+        " inside · " +
+        state.inflow +
+        " in · " +
+        state.outflow +
+        " out"
+      : "";
+}
 function buttons() {
   const ready =
+    !state.importing &&
+    !video.error &&
     video.readyState >= 2 &&
     (state.mode === "recording" ? !!state.media : !!state.stream);
+  $("expandPlayer").hidden = !ready && !state.expanded;
+  updateStageCounts();
   $("startButton").disabled =
     !ready || state.active || state.preparing || state.finishing;
   $("startButton").hidden = state.active || state.preparing;
   $("stopButton").hidden = !state.active && !state.preparing;
   $("stopButton").textContent = state.preparing ? "Cancel" : "Finish count";
   $("lineButton").disabled = !ready || state.active || state.preparing;
+  $("boxButton").disabled = $("lineButton").disabled;
   $("flipButton").disabled = $("lineButton").disabled;
   $("initialInside").disabled = state.active || state.preparing;
   $("sessionName").disabled = state.active || state.preparing;
@@ -141,7 +158,8 @@ function buttons() {
     "pathButton",
     "historyNav",
   ])
-    $(id).disabled = state.active || state.preparing || state.finishing;
+    $(id).disabled =
+      !!state.importing || state.active || state.preparing || state.finishing;
   $("stageBadge").hidden = !ready;
   $("stageBadge").textContent = state.active
     ? state.mode === "camera"
@@ -159,6 +177,44 @@ function clock() {
       : Math.max(0, state.lastSent)
     : video.currentTime;
 }
+function expandPlayer(open) {
+  if (open !== state.expanded) {
+    if (open) $("stage").append($("gateTools"));
+    else $("playerFooter").prepend($("gateTools"));
+  }
+  state.expanded = open;
+  $("stage").classList.toggle("expanded", open);
+  $("expandPlayer").textContent = open ? "Exit full screen" : "Full screen";
+  buttons();
+}
+$("expandPlayer").onclick = async () => {
+  const stage = $("stage");
+  if (state.expanded) {
+    if (document.fullscreenElement === stage) await document.exitFullscreen();
+    else expandPlayer(false);
+    return;
+  }
+  // Expand the shared coordinate space, including the gate and count.
+  expandPlayer(true);
+  if (stage.requestFullscreen && document.fullscreenEnabled) {
+    try {
+      await stage.requestFullscreen();
+    } catch {
+      /* Remain expanded in the window if the host denies full screen. */
+    }
+  }
+};
+window.addEventListener("fullscreenchange", () =>
+  expandPlayer(document.fullscreenElement === $("stage")),
+);
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && state.expanded && !document.fullscreenElement)
+    expandPlayer(false);
+});
+video.addEventListener("dblclick", (e) => {
+  e.preventDefault();
+  if (!$("expandPlayer").hidden) $("expandPlayer").click();
+});
 function videoRect() {
   const width = canvas.clientWidth,
     height = canvas.clientHeight;
@@ -170,9 +226,6 @@ function videoRect() {
     h = (video.videoHeight || 9) * ratio;
   return { x: (width - w) / 2, y: (height - h) / 2, w, h };
 }
-function viewPoint(p, rect) {
-  return [rect.x + p[0] * rect.w, rect.y + p[1] * rect.h];
-}
 function normalizePointer(event) {
   const rect = canvas.getBoundingClientRect(),
     image = videoRect();
@@ -181,55 +234,39 @@ function normalizePointer(event) {
     Math.max(0, Math.min(1, (event.clientY - rect.top - image.y) / image.h)),
   ];
 }
+function guide() {
+  return {
+    line_start: state.a,
+    line_end: state.b,
+    reverse: state.reverse,
+    door_box: state.box || null,
+  };
+}
+function applyGuide(g) {
+  if (!g) return;
+  if (state.reviewing) {
+    $("runNote").hidden = false;
+    $("runNote").textContent = "Start a new count to use this doorway.";
+  }
+  state.a = g.line_start;
+  state.b = g.line_end;
+  state.reverse = g.reverse;
+  state.box = g.door_box;
+}
 function gate(rect) {
-  const a = viewPoint(state.a, rect),
-    b = viewPoint(state.b, rect);
-  ctx.strokeStyle = "#dceab8";
-  ctx.lineWidth = 2;
-  ctx.shadowColor = "#0008";
-  ctx.shadowBlur = 5;
-  ctx.beginPath();
-  ctx.moveTo(...a);
-  ctx.lineTo(...b);
-  ctx.stroke();
-  const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2],
-    dx = b[0] - a[0],
-    dy = b[1] - a[1],
-    length = Math.hypot(dx, dy) || 1;
-  const sign = state.reverse ? -1 : 1,
-    n = [(sign * dy) / length, (-sign * dx) / length];
-  const tip = [mid[0] + n[0] * 30, mid[1] + n[1] * 30];
-  ctx.beginPath();
-  ctx.moveTo(...mid);
-  ctx.lineTo(...tip);
-  ctx.lineTo(tip[0] - n[0] * 7 + n[1] * 5, tip[1] - n[1] * 7 - n[0] * 5);
-  ctx.moveTo(...tip);
-  ctx.lineTo(tip[0] - n[0] * 7 - n[1] * 5, tip[1] - n[1] * 7 + n[0] * 5);
-  ctx.stroke();
-  ctx.font = "600 10px Arial";
-  ctx.fillStyle = "#f3f0e5";
-  TrackSmoother.sides(ctx, mid, n);
+  ctx.save();
+  ctx.translate(rect.x, rect.y);
+  DoorGuide.draw(ctx, guide(), rect.w, rect.h, state.editing);
+  ctx.restore();
+
   if (!state.editing && state.events.length) {
     const now = clock();
     TrackSmoother.crossings(
       ctx,
-      mid,
+      [canvas.clientWidth - 72, 68],
       state.events.filter((e) => e.seconds <= now && e.seconds > now - 1.2),
     );
   }
-  for (const [index, point] of [a, b].entries()) {
-    ctx.beginPath();
-    ctx.arc(...point, state.editing ? 8 : 4, 0, Math.PI * 2);
-    ctx.fillStyle = "#d9e2d3";
-    ctx.fill();
-    if (state.editing) {
-      ctx.strokeStyle = "#0b3324";
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.fillText(index ? "B" : "A", point[0] + 12, point[1] - 9);
-    }
-  }
-  ctx.shadowBlur = 0;
 }
 function latestAt(rows, seconds) {
   let lo = 0,
@@ -327,11 +364,17 @@ function drawOverlay() {
 }
 function renderEvents(events = state.events) {
   $("events").replaceChildren();
-  $("eventTotal").textContent = events.length;
+  const total = state.reviewing && state.events.length;
+  $("jumpCrossing").hidden = !total;
+  $("eventTotal").textContent = total
+    ? events.length + " of " + total
+    : events.length;
   if (!events.length) {
     const li = document.createElement("li");
     li.className = "quiet";
-    li.textContent = "No crossings";
+    li.textContent = total
+      ? "First crossing at " + timeLabel(state.events[0].seconds)
+      : "No crossings";
     $("events").append(li);
     return;
   }
@@ -484,14 +527,18 @@ async function useMedia(media, resetLine = true) {
     );
   }
   if (resetLine) {
+    window.history?.replaceState(null, "", "/video?media=" + media.id);
     state.a = attr.line?.[0] || [0.2, 0.6];
     state.b = attr.line?.[1] || [0.8, 0.6];
     state.reverse = !!attr.reverse;
+    state.box = null;
+    setEditing(false);
     if (attr.initial_inside !== undefined)
       $("initialInside").value = attr.initial_inside;
     if (attr.model) $("model").value = attr.model;
     resetCount();
   }
+  $("runNote").hidden = true;
   $("runNote").textContent = "Place the line across the entrance, then start.";
   notice();
   status("Ready");
@@ -500,6 +547,15 @@ async function useMedia(media, resetLine = true) {
 async function cameraMode() {
   if (state.active || state.preparing) await finish(false);
   closeCamera();
+  if (state.mode !== "camera") {
+    state.box = null;
+    state.a = [0.2, 0.6];
+    state.b = [0.8, 0.6];
+    state.reverse = false;
+    setEditing(false);
+    $("runNote").hidden = true;
+    window.history?.replaceState(null, "", "/video");
+  }
   state.mode = "camera";
   state.reviewing = false;
   video.pause();
@@ -620,26 +676,32 @@ function setEditing(value) {
   state.editing = value;
   $("stage").classList.toggle("editing", value);
   $("lineHint").hidden = !value;
+  $("boxButton").setAttribute("aria-pressed", String(!!state.box));
+  $("lineHint").textContent = DoorGuide.hint(guide());
   $("lineButton").textContent = value
-    ? "Done placing the line"
-    : "Place the line";
+    ? "Done"
+    : state.box
+      ? "Edit box"
+      : "Place line";
 }
+$("boxButton").onclick = () => {
+  const { w, h } = videoRect();
+  applyGuide(DoorGuide.toggle(guide(), w, h));
+  setEditing(true);
+};
 canvas.addEventListener("pointerdown", (event) => {
   if (!state.editing) return;
   const p = normalizePointer(event),
-    distance = (q) =>
-      Math.hypot(
-        (q[0] - p[0]) * canvas.clientWidth,
-        (q[1] - p[1]) * canvas.clientHeight,
-      );
-  state.drag = distance(state.a) < distance(state.b) ? "a" : "b";
-  state[state.drag] = p;
+    { w, h } = videoRect();
+  state.drag = DoorGuide.pick(guide(), p, w, h);
   canvas.setPointerCapture(event.pointerId);
 });
 canvas.addEventListener("pointermove", (event) => {
-  if (state.drag) state[state.drag] = normalizePointer(event);
+  if (!state.drag) return;
+  const { w, h } = videoRect();
+  applyGuide(DoorGuide.move(state.drag, normalizePointer(event), w, h));
 });
-canvas.addEventListener("pointerup", () => {
+canvas.addEventListener("lostpointercapture", () => {
   state.drag = null;
 });
 function framePacket(blob, seconds, index) {
@@ -737,6 +799,7 @@ async function startCount() {
   state.resultTimes = [];
   buttons();
   status("Loading model");
+  $("runNote").hidden = true;
   $("runNote").textContent = "The video will play when tracking is ready.";
   if (state.mode === "recording") {
     video.pause();
@@ -768,6 +831,7 @@ async function startCount() {
         source_fps: state.sourceFps,
         device: $("device").value,
         config: {
+          door_box: state.box || null,
           line_start: state.a,
           line_end: state.b,
           reverse: state.reverse,
@@ -941,6 +1005,35 @@ async function loadSession(id, changeSource = true) {
   state.savedDuration = data.summary.duration_seconds;
   state.tracking = data.tracking;
   state.events = data.events;
+  const jump = $("jumpCrossing");
+  jump.replaceChildren();
+  if (state.reviewing && state.events.length) {
+    const prompt = document.createElement("option");
+    prompt.value = "";
+    prompt.textContent = "Jump to crossing";
+    jump.append(prompt);
+    state.events.forEach((e, i) => {
+      const option = document.createElement("option");
+      option.value = String(i);
+      const t = Math.round(e.seconds * 10);
+      option.textContent =
+        timeLabel(t / 10) +
+        "." +
+        (t % 10) +
+        " · " +
+        (e.direction === "in" ? "In" : "Out");
+      jump.append(option);
+    });
+    jump.onchange = () => {
+      if (jump.value === "") return;
+      video.pause();
+      video.currentTime = Math.min(
+        video.duration,
+        state.events[Number(jump.value)].seconds + 0.01,
+      );
+      jump.value = "";
+    };
+  }
   state.timeline = data.timeline;
   state.initial = data.summary.starting_inside;
   state.peak = data.summary.peak_inside;
@@ -948,6 +1041,20 @@ async function loadSession(id, changeSource = true) {
   state.a = config.line_start;
   state.b = config.line_end;
   state.reverse = config.reverse;
+  for (const [id, value] of Object.entries({
+    model: config.model,
+    tracker: config.tracker,
+    margin: config.crossing_margin,
+  })) {
+    if (Array.from($(id).options || []).some((o) => o.value === String(value)))
+      $(id).value = String(value);
+  }
+  if (data.metadata?.target_fps) {
+    $("targetFps").value = data.metadata.target_fps;
+    $("targetFps").oninput();
+  }
+  state.box = config.door_box || null;
+  setEditing(false);
   $("sessionName").value = data.summary.name;
   $("initialInside").value = state.initial;
   numbers(
@@ -963,8 +1070,12 @@ async function loadSession(id, changeSource = true) {
   $("downloads").hidden = false;
   $("csvDownload").href = `/api/sessions/${id}/export/timeline.csv`;
   $("reportDownload").href = `/api/sessions/${id}/export/report.html`;
+  window.history?.replaceState(null, "", "/video?session=" + id);
+  $("runNote").hidden = !data.source || !!state.events.length;
   $("runNote").textContent = data.source
-    ? "Play the recording to review the tracking."
+    ? state.events.length
+      ? "Play to review."
+      : "No crossings recorded. Set the threshold where feet cross the doorway. For a distant entrance, try Door box and a narrow buffer."
     : "Live video wasn’t saved. The count and timeline are here.";
   $("timelineCaption").textContent =
     data.summary.status === "complete"
@@ -1054,29 +1165,143 @@ async function showSamples() {
     $("sampleList").textContent = e.message;
   }
 }
-$("fileInput").addEventListener("change", async (event) => {
-  const file = event.target.files[0];
-  if (!file) return;
-  try {
-    status("Opening your video");
-    const form = new FormData();
-    form.append("file", file);
-    await useMedia(
-      await api("/api/media/upload", { method: "POST", body: form }),
+function importProgress(label, done, total) {
+  if ($("importLabel").textContent !== label) {
+    $("importLabel").textContent = label;
+    status(label);
+  }
+  if (total > 0) {
+    const percent = Math.min(100, Math.floor((100 * done) / total));
+    $("importBar").value = percent;
+    $("importPercent").textContent = percent + "%";
+  } else {
+    $("importBar").removeAttribute("value");
+    $("importPercent").textContent = "";
+  }
+}
+function requestRecording(file, path) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open(
+      "POST",
+      "/api/media/" + (file ? "upload" : "local") + "?progress=true",
     );
+    if (file) {
+      xhr.upload.onprogress = (e) =>
+        importProgress(
+          "Uploading video",
+          e.loaded,
+          e.lengthComputable ? e.total : 0,
+        );
+      xhr.upload.onload = () => importProgress("Preparing playback");
+    }
+    let offset = 0,
+      media = null;
+    function consume() {
+      const body = xhr.responseText;
+      let end;
+      while ((end = body.indexOf("\n", offset)) !== -1) {
+        const item = JSON.parse(body.slice(offset, end));
+        offset = end + 1;
+        if (item.error) throw Error(item.error);
+        if (item.phase === "convert")
+          importProgress("Converting for playback", item.done, item.total);
+        if (item.media) media = item.media;
+      }
+    }
+    xhr.onprogress = () => {
+      try {
+        consume();
+      } catch (e) {
+        reject(e);
+        xhr.abort();
+      }
+    };
+    xhr.onerror = xhr.onabort = () =>
+      reject(Error("Lost connection to Traftrac. Try again."));
+    xhr.onload = () => {
+      try {
+        if (xhr.status !== 200)
+          throw Error(
+            JSON.parse(xhr.responseText).detail || "Could not open this file.",
+          );
+        consume();
+        if (!media && !offset) media = JSON.parse(xhr.responseText);
+        if (!media?.url)
+          throw Error("Video preparation was interrupted. Try again.");
+        resolve(media);
+      } catch (e) {
+        reject(e);
+      }
+    };
+    if (file) {
+      const form = new FormData();
+      form.append("file", file);
+      xhr.send(form);
+    } else {
+      xhr.setRequestHeader("Content-Type", "application/json");
+      xhr.send(JSON.stringify({ path }));
+    }
+  });
+}
+async function openRecording(file, path, existing = null) {
+  if (state.importing) return;
+  state.importing = true;
+  buttons();
+  notice();
+  $("importPanel").hidden = false;
+  $("importLabel").textContent = "";
+  $("importName").textContent = file?.name || path?.split(/[\\/]/).at(-1) || "";
+  importProgress(
+    file ? "Uploading video" : "Preparing playback",
+    0,
+    file?.size,
+  );
+  try {
+    if (file?.size > 2 * 1024 ** 3) throw Error("Over 2 GB. Use File path.");
+    const media = existing
+      ? await api("/api/media/" + existing)
+      : await requestRecording(file, path);
+    await useMedia(media);
+    importProgress("Opening video");
+    if (video.readyState < 2)
+      await new Promise((resolve, reject) => {
+        const clear = () => {
+          clearTimeout(timer);
+          video.removeEventListener("loadeddata", ready);
+          video.removeEventListener("error", fail);
+        };
+        const ready = () => {
+          clear();
+          resolve();
+        };
+        const fail = () => {
+          clear();
+          reject(Error("Could not play this recording. Try an H.264 MP4."));
+        };
+        const timer = setTimeout(fail, 45000);
+        video.addEventListener("loadeddata", ready);
+        video.addEventListener("error", fail);
+        if (video.error) fail();
+      });
+    status("Ready");
   } catch (e) {
     notice(e.message, true);
     status("Video not open");
+  } finally {
+    state.importing = false;
+    $("importPanel").hidden = true;
+    $("fileInput").value = "";
+    buttons();
   }
+}
+$("fileInput").addEventListener("change", (event) => {
+  const file = event.target.files[0];
+  if (file) openRecording(file);
 });
-$("pathButton").onclick = async () => {
+$("pathButton").onclick = () => {
   const path = prompt("Path to the recording on this computer");
-  if (!path) return;
-  try {
-    await useMedia(await api("/api/media/local", jsonPost({ path })));
-  } catch (e) {
-    notice(e.message, true);
-  }
+  if (path?.trim()) openRecording(null, path);
 };
 $("sampleButton").onclick = showSamples;
 $("cameraTab").onclick = cameraMode;
@@ -1109,7 +1334,8 @@ $("closeCamera").onclick = async () => {
 $("startButton").onclick = startCount;
 $("stopButton").onclick = () => finish(false);
 $("lineButton").onclick = () => setEditing(!state.editing);
-$("flipButton").onclick = () => (state.reverse = !state.reverse);
+$("flipButton").onclick = () =>
+  applyGuide({ ...guide(), reverse: !state.reverse });
 $("settingsButton").onclick = () => {
   if (state.active || state.preparing) {
     toast("Finish this count before changing its settings.");
@@ -1237,3 +1463,8 @@ requestAnimationFrame(animation);
 const requestedSession = new URLSearchParams(location.search).get("session");
 if (requestedSession && /^[a-f0-9]{32}$/.test(requestedSession))
   loadSession(requestedSession).catch((error) => notice(error.message, true));
+else {
+  const savedMedia = new URLSearchParams(location.search).get("media");
+  if (savedMedia && /^[a-f0-9]{32}$/.test(savedMedia))
+    openRecording(null, null, savedMedia);
+}

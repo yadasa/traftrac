@@ -39,14 +39,25 @@ interface remains in `app.py` for reference; install `.[legacy]` to run it separ
    **Four arrive, two leave** shows two couples entering a shop and one leaving at 25 fps.
    The station clip has several groups and a 30 fps source. Credits stay beside the player.
 2. Name the count and enter how many people are already inside.
-3. Select **Place the line**, then drag its endpoints across the entrance. The **IN**
-   arrow should point into the room; **Reverse direction** swaps it. Sample presets are editable.
+3. Select **Door box** and drag the corners around the entrance. Drag the center
+   of the dashed threshold to the floor where feet cross. Drag the arrowhead to point
+   inside. Drag the interior to move the whole box, or drag outside it to draw a new one.
+   For a single threshold, use **Place line**. **Full screen** keeps the doorway, tracks
+   and running totals together. Upload and preview preparation show separate progress.
 4. Select **Start counting**. The detector warms up before the recording begins.
    Pause with the video's controls; **Finish count** saves the processed portion.
    Reaching the end saves automatically. Seeking during a count stops it to avoid counting a
    section twice. A new count starts the recording from the beginning.
 5. Replay a saved count with its tracking overlay, inspect the timeline, or download
    the timeline CSV and HTML report. **Past counts** reopens saved work.
+
+In box mode, recording analysis uses the source pixels around the doorway. A count
+requires a tracked foot point to move across the dashed segment and settle on the
+other side. The crossing buffer scales with the box. For a distant door, try
+**Narrow** in settings and check the result against the footage. Small changes in
+placement can change the count. Hidden feet, people carried through the door,
+camera movement and brief tracks can cause misses. A starting count of zero gives
+net traffic when the actual number already inside is unknown.
 
 ## Multiple doors and wireless cameras
 

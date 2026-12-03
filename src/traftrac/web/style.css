@@ -389,6 +389,110 @@ h2 {
   text-decoration: underline;
   text-underline-offset: 4px;
 }
+#stage.expanded .tracking-options {
+  position: absolute;
+  left: 16px;
+  top: 105px;
+  display: flex;
+  flex-wrap: wrap;
+  max-width: calc(100% - 32px);
+  z-index: 4;
+  background: #fcfbf6ed;
+  padding: 6px 12px;
+  border-radius: 12px;
+}
+#stage.expanded .tracking-options button:disabled {
+  display: none;
+}
+#stage .line-hint {
+  pointer-events: none;
+  white-space: normal;
+}
+#boxButton[aria-pressed="true"],
+#boxCalibration[aria-pressed="true"],
+#boxFloor[aria-pressed="true"] {
+  background: #176740;
+  color: white;
+}
+.video-stage.editing canvas {
+  touch-action: none;
+}
+#importPanel {
+  margin: 0 16px 14px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: #edf2ea;
+  color: var(--forest);
+  font-size: 14px;
+}
+#importPanel div {
+  display: flex;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+#importBar {
+  display: block;
+  width: 100%;
+  height: 12px;
+  margin: 6px 0;
+  accent-color: var(--green);
+}
+#importName {
+  overflow-wrap: anywhere;
+}
+#recordingTools label:has(input:disabled) {
+  opacity: 0.6;
+  cursor: wait;
+}
+#expandPlayer,
+#stageCounts {
+  position: absolute;
+  z-index: 4;
+  background: #0b3324ee;
+  color: #fff;
+  border: 1px solid #ffffff55;
+  border-radius: 24px;
+  padding: 10px 15px;
+  font: 600 14px system-ui;
+}
+#expandPlayer {
+  right: 12px;
+  top: 12px;
+  cursor: pointer;
+}
+#expandPlayer:hover {
+  background: #176740;
+}
+#stageCounts {
+  display: none;
+  left: 16px;
+  top: 57px;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+#stage.expanded #stageCounts:not(:empty) {
+  display: block;
+}
+#stage.expanded .stage-badge {
+  font-size: 14px;
+}
+#stage.expanded {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  max-width: none;
+  aspect-ratio: auto;
+  z-index: 1000;
+}
+body:has(#stage.expanded) {
+  overflow: hidden;
+}
+#video::-webkit-media-controls-fullscreen-button {
+  display: none;
+}
 .video-stage {
   background: #101b15;
   position: relative;
