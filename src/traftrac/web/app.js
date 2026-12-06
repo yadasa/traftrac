@@ -170,7 +170,7 @@ function buttons() {
       : "● Counting"
     : state.reviewing
       ? "Saved count"
-      : "Preview";
+      : "Preview · counting off";
 }
 function clock() {
   if (state.savedLive) return state.savedDuration;
@@ -346,7 +346,20 @@ function guide() {
     door_box: state.box || null,
   };
 }
-function applyGuide(g) {
+let guideWrites = Promise.resolve();
+function saveGuide() {
+  if (state.mode !== "recording" || !state.media) return;
+  const media = state.media;
+  const body = JSON.stringify(guide());
+  media.guide = JSON.parse(body);
+  guideWrites = guideWrites.then(() => api("/api/media/" + media.id + "/guide", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body,
+    keepalive: true,
+  })).catch((error) => notice("Doorway was not saved. " + error.message, true));
+}
+function applyGuide(g, persist = true) {
   if (!g) return;
   if (state.reviewing) {
     $("runNote").hidden = false;
@@ -356,6 +369,7 @@ function applyGuide(g) {
   state.b = g.line_end;
   state.reverse = g.reverse;
   state.box = g.door_box;
+  if (persist && !state.drag) saveGuide();
 }
 function gate(rect) {
   ctx.save();
@@ -437,6 +451,12 @@ function drawOverlay() {
       h = (y2 - y1) * rect.h;
     ctx.fillStyle = "#d9e2d308";
     ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = "#0b3324aa";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(x, y, w, h);
+    ctx.strokeStyle = "#b4ffca";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x, y, w, h);
     ctx.strokeStyle = "#d9e2d3";
     ctx.lineWidth = 1.5;
     const l = Math.min(13, w * 0.3, h * 0.15);
@@ -452,17 +472,18 @@ function drawOverlay() {
       ctx.lineTo(px + sx * l, py);
     }
     ctx.stroke();
-    ctx.font = "600 10px Arial";
+    ctx.font = "600 12px Arial";
+    const labelY = Math.max(0, y - 18);
     const label = `${person.id + 1}`;
     ctx.fillStyle = "#0b3324dd";
     ctx.fillRect(
       x,
-      y - 18,
+      labelY,
       Math.max(23, ctx.measureText(label).width + 12),
       17,
     );
     ctx.fillStyle = "#f3f0e5";
-    ctx.fillText(label, x + 6, y - 6);
+    ctx.fillText(label, x + 6, labelY + 12);
     TrackSmoother.dot(ctx, person, rect);
   }
   ctx.globalAlpha = 1;
@@ -714,6 +735,7 @@ async function useMedia(media, resetLine = true) {
     state.b = attr.line?.[1] || [0.8, 0.6];
     state.reverse = !!attr.reverse;
     state.box = null;
+    applyGuide(media.guide, false);
     setEditing(false);
     if (attr.initial_inside !== undefined)
       $("initialInside").value = attr.initial_inside;
@@ -902,6 +924,7 @@ canvas.addEventListener("pointermove", (event) => {
   applyGuide(DoorGuide.move(state.drag.handle, normalizePointer(event), w, h));
 });
 canvas.addEventListener("lostpointercapture", () => {
+  if (state.drag && !state.drag.pan) saveGuide();
   state.drag = null;
   $("stage").classList.remove("panning");
 });
@@ -1129,7 +1152,11 @@ async function startCount() {
       return;
     }
     if (data.type === "error") {
-      notice(data.message, true);
+      const downloadFailed = state.preparing && /urlopen error|getaddrinfo failed/i.test(data.message);
+      notice(downloadFailed
+        ? "Counting could not start. TrafTrac could not download the person detector. Check your internet connection and select Start counting again."
+        : data.message, true);
+      if (state.preparing && !video.srcObject) video.pause();
       state.active = state.preparing = state.finishing = false;
       state.inFlight = false;
       buttons();
@@ -1425,6 +1452,7 @@ function requestRecording(file, path) {
   });
 }
 async function openRecording(file, path, existing = null) {
+  await guideWrites;
   if (state.importing) return;
   state.importing = true;
   buttons();
@@ -1599,7 +1627,30 @@ video.addEventListener("error", () => {
       true,
     );
 });
+// Keep native recording analysis within the overlay's 550 ms lifetime.
+// A zero rate holds the playhead without changing the user's pause state.
+let requestedRate = null, pacedRate = null;
+function paceRecording() {
+  if (!state.active || state.finishing || state.mode !== "recording" ||
+      !state.media?.info?.fps || !$("showBoxes").checked) {
+    if (pacedRate !== null && video.playbackRate === pacedRate)
+      video.playbackRate = requestedRate;
+    requestedRate = pacedRate = null;
+    return;
+  }
+  if (pacedRate === null || video.playbackRate !== pacedRate)
+    requestedRate = video.playbackRate;
+  const lag = clock() - (state.latest?.seconds ?? 0);
+  const rate = lag > 0.38 && state.inFlight ? 0
+    : lag > 0.20 ? Math.min(requestedRate, 0.5) : requestedRate;
+  if (video.playbackRate !== rate) {
+    try { video.playbackRate = rate; }
+    catch { video.playbackRate = Math.min(requestedRate, 0.5); }
+  }
+  pacedRate = video.playbackRate;
+}
 function animation(now) {
+  paceRecording();
   drawOverlay();
   sampleFrame();
   if (state.reviewing && !video.paused) syncReplay();

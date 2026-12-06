@@ -7,6 +7,45 @@ const path = require("node:path");
 
 // Run the actual page controller with a delayed browser JPEG encoder. This covers
 // the end-of-video race that an API-only WebSocket test cannot reproduce.
+test("recording playback waits for tracking and restores the user's speed", () => {
+  const h = player(), v = h.get("video"), { state, paceRecording } = h.controller;
+  Object.assign(state, { active: true, mode: "recording", media: {info: {fps: 30}},
+    latest: {seconds: 1}, inFlight: true });
+  h.get("showBoxes").checked = true;
+  v.playbackRate = 1.25;
+  v.currentTime = 1.42;
+  paceRecording();
+  assert.equal(v.playbackRate, 0);
+  state.inFlight = false;
+  paceRecording();
+  assert.equal(v.playbackRate, 0.5);
+  state.latest.seconds = 1.38;
+  paceRecording();
+  assert.equal(v.playbackRate, 1.25);
+  state.latest.seconds = 1;
+  paceRecording();
+  state.active = false;
+  paceRecording();
+  assert.equal(v.playbackRate, 1.25);
+});
+
+test("switching recordings restores each guide without changing historical counts", async () => {
+  const h = player(), { state, useMedia } = h.controller;
+  const a = { id: "a", url: "/a", info: {fps: 30}, guide: {
+    line_start: [0.25, 0.7], line_end: [0.75, 0.7],
+    door_box: [0.2, 0.1, 0.8, 0.8], reverse: true,
+  }};
+  await useMedia(a);
+  assert.equal(state.box, a.guide.door_box);
+  h.get("flipButton").onclick();
+  await useMedia({id: "b", url: "/b", info: {fps: 30}});
+  assert.equal(state.box, null);
+  await useMedia(a);
+  assert.equal(state.reverse, false);
+  assert.equal(state.a[0], 0.25);
+  assert.equal(state.box[3], 0.8);
+});
+
 function player() {
   const elements = new Map();
   const encoders = [];
@@ -167,7 +206,7 @@ function player() {
   );
   vm.runInContext(
     source +
-      "\nglobalThis.controller = { DoorGuide, view, setEditing, expandPlayer, videoRect, state, startCount, sampleFrame, finish, cameraMode, openCamera, closeCamera, clock, loadSession, syncReplay };",
+      "\nglobalThis.controller = { DoorGuide, view, setEditing, expandPlayer, videoRect, state, startCount, sampleFrame, finish, cameraMode, openCamera, closeCamera, clock, loadSession, syncReplay, paceRecording, useMedia };",
     context,
   );
   return {

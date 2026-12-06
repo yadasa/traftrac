@@ -10,6 +10,33 @@ from traftrac.media import transcode
 from traftrac.server import create_app
 
 
+def test_recording_doorway_survives_reupload_and_restart(tmp_path):
+    root = tmp_path / "data"
+    guide = dict(
+        line_start=[0.2, 0.8], line_end=[0.7, 0.8], door_box=[0.1, 0.1, 0.8, 0.9], reverse=True
+    )
+    with TestClient(create_app(root)) as client:
+
+        def upload(shade):
+            path = tmp_path / "clip.avi"
+            writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 30, (64, 64))
+            writer.write(np.full((64, 64, 3), shade, dtype=np.uint8))
+            writer.release()
+            return client.post(
+                "/api/media/upload", files={"file": ("clip.avi", path.read_bytes())}
+            ).json()
+
+        url = "/api/media/" + upload(0)["id"]
+        assert client.put(url + "/guide", json=guide).is_success
+        assert upload(0)["guide"] == guide
+        assert upload(255)["guide"] is None
+        guide.update(door_box=None, reverse=False)
+        assert client.put(url + "/guide", json=guide).is_success
+        assert client.put(url + "/guide", json=guide | {"line_end": [2, 0]}).status_code == 400
+    with TestClient(create_app(root)) as client:
+        assert client.get(url).json()["guide"] == guide
+
+
 def test_preview_keeps_frame_rate_and_frames_and_supports_native_seeking(tmp_path):
     source = tmp_path / "recording.avi"
     writer = cv2.VideoWriter(str(source), cv2.VideoWriter_fourcc(*"MJPG"), 30, (1922, 64))

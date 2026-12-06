@@ -175,6 +175,19 @@ def create_app(root: Path | None = None, detector_factory=None):
         except (ValueError, OSError) as exc:
             raise HTTPException(404, str(exc)) from exc
 
+    @app.put("/api/media/{media_id}/guide")
+    def save_guide(media_id: str, guide: dict):
+        try:
+            if set(guide) != {"line_start", "line_end", "reverse", "door_box"} or not isinstance(
+                guide["reverse"], bool
+            ):
+                raise ValueError("Invalid doorway settings.")
+            CountingConfig(**guide)
+            media.save_guide(media_id, guide)
+        except (TypeError, ValueError, KeyError, IndexError, OverflowError, OSError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"saved": True}
+
     @app.get("/api/media/{media_id}/video")
     def video(media_id: str):
         try:

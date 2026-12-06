@@ -1,16 +1,25 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import threading
 import uuid
 from dataclasses import asdict
 from fractions import Fraction
+from functools import lru_cache
 from pathlib import Path
 
 import av
 
 from traftrac.video import inspect_video
+
+
+@lru_cache(maxsize=256)
+def recording_digest(path, size, modified, inode):
+    # Uploads get new IDs and paths. Match identical footage even after renaming.
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 class MediaLibrary:
@@ -47,9 +56,26 @@ class MediaLibrary:
             raise
         return self.public(data)
 
-    @staticmethod
-    def public(data):
+    def guide_path(self, data):
+        source = Path(data["path"])
+        stat = source.stat()
+        key = recording_digest(source, stat.st_size, stat.st_mtime_ns, stat.st_ino)
+        return self.root / "doorways" / f"{key}.json"
+
+    def save_guide(self, media_id, guide):
+        target = self.guide_path(self.get(media_id))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temporary = target.with_suffix(f".{uuid.uuid4().hex}.tmp")
+        try:
+            temporary.write_text(json.dumps(guide, allow_nan=False), encoding="utf-8")
+            os.replace(temporary, target)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    def public(self, data):
+        path = self.guide_path(data)
         return {k: v for k, v in data.items() if k != "path"} | {
+            "guide": json.loads(path.read_text(encoding="utf-8")) if path.exists() else None,
             "url": f"/api/media/{data['id']}/video",
         }
 
