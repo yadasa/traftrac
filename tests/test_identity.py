@@ -7,6 +7,22 @@ from traftrac.continuity import TrackContinuity
 from traftrac.counting import EntranceCounter
 
 
+def test_swapped_raw_ids_do_not_override_distinct_overlapping_tracks():
+    repair = TrackContinuity()
+    image = np.zeros((200, 200, 3), dtype=np.uint8)
+    image[:, :100] = (0, 0, 210)
+    image[:, 100:] = (230, 230, 230)
+
+    def observe(raw, t):
+        people = sv.Detections(
+            xyxy=np.array([[30, 20, 115, 190], [85, 20, 170, 190]], dtype=float),
+            tracker_id=np.array(raw),
+        )
+        return repair.update(people, image, t).tracker_id.tolist()
+
+    assert observe([1, 2], 0) == observe([2, 1], 0.1)
+
+
 def test_two_body_tracks_survive_occlusion_without_exchanging_ids():
     config = CountingConfig(tracker="botsort", appearance=True, lost_seconds=3)
     counter = EntranceCounter(config, 200, 200, 15)

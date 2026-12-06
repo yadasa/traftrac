@@ -30,6 +30,14 @@ def test_distant_simultaneous_crossings_and_endpoint_bypass():
     assert events == [(1, "in"), (2, "out")]
 
 
+def test_same_side_buffer_samples_preserve_crossing_and_return():
+    g = gate()
+    events = []
+    for i, y in enumerate([0.61, 0.61, 0.59, 0.599, 0.599, 0.59, 0.61, 0.601, 0.601, 0.61]):
+        events.extend(g.update([(1, (0.5, y))], i / 10))
+    assert events == [(1, "in"), (1, "out")]
+
+
 def test_partial_occlusion_and_immediate_reversal_dont_count():
     g = gate()
     events = []

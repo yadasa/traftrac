@@ -55,7 +55,7 @@ class PassageGate:
             return True
         # A passing vehicle can shorten the box while the head barely moves.
         # Abrupt extensions can be the feet of a person walking in front.
-        recent = [p for p in self.heights.get(identity, []) if now - p[0] < 2]
+        recent = [p for p in self.heights.get(identity, []) if now - p[0] < 0.75]
         if recent:
             reference = median(h for t, h in recent[-12:])
             if not 0.78 * reference <= height <= 1.19 * reference:
@@ -74,6 +74,10 @@ class PassageGate:
             v.crossed = 0 <= at <= self.length
         v.along, v.offset, v.observed = along, offset, now
         side = 1 if offset > self.margin else -1 if offset < -self.margin else 0
+        if not side and v.candidate * offset > 0:
+            # A foot inside the buffer supplies no vote, but doesn't undo
+            # evidence on that same side. Returning across zero still resets.
+            return None
         if not side or side == v.side:
             if side:
                 v.crossed = False
@@ -82,7 +86,10 @@ class PassageGate:
         if v.candidate != side:
             v.candidate, v.since, v.confirmations = side, now, 0
         v.confirmations += 1
-        if v.confirmations < self.threshold or now - v.since < 0.22:
+        # Two clear initial observations can establish the approach side;
+        # completed crossings (including returns) still need the full dwell.
+        dwell = 0.08 if not v.side and abs(offset) >= 2 * self.margin else 0.22
+        if v.confirmations < self.threshold or now - v.since < dwell:
             return None
         event = ("in" if side > 0 else "out") if v.side and v.crossed else None
         v.side, v.candidate, v.crossed = side, 0, False
